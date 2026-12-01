@@ -74,7 +74,7 @@ jobs:
           Write-Host "Archive created: $zipName with SHA256: $hash"
 
       - name: Upload Packaging Artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.arch_name }}
           path: dist-${{ matrix.arch_name }}/*

@@ -207,7 +207,7 @@ wstrace -m stream [-d <seconds>] run <executable_path>
 `wstrace` is engineered to meet strict institutional requirements for deployment in high-security enterprise environments (banking, defense, healthcare, and critical infrastructure):
 
 ### 1. Zero Cloud Data Leakage (Air-Gapped & Sovereign)
-`wstrace` is 100% offline and standalone. It maintains zero remote servers, initiates zero telemetry or analytics, and performs zero outbound network calls. Any sensitive data observed during live tracing (API tokens, file paths, credentials, memory contents) remains strictly confined to local RAM and never leaves the workstation.
+`wstrace` is 100% offline and standalone. It maintains zero remote servers, initiates zero telemetry or analytics, and performs zero outbound network calls. By default, trace data observed during a session (process metadata, file paths, registry keys, network endpoints) is held only in a bounded in-memory buffer and discarded on exit. It is written to disk or to the Windows clipboard only when you explicitly request it (`--export-json`, `--output`, `--copy`, or the TUI copy shortcuts), and it never leaves the workstation through wstrace. See the [Privacy Policy](PRIVACY.md).
 
 ### 2. Zero Kernel Drivers (Zero Ring-0 Footprint)
 Unlike traditional tracing utilities that install third-party `.sys` kernel drivers—introducing system crash risks (Blue Screen of Death / BSOD) and ring-0 backdoor attack surfaces—`wstrace` operates with zero kernel drivers. It relies exclusively on non-invasive userland Win32 debugging and native Windows Kernel ETW consumer interfaces.
@@ -226,6 +226,7 @@ Trace telemetry is strictly bounded by the Windows user session and Mandatory In
 ## License & Intellectual Property Governance
 
 - **Software License:** Licensed under the [GNU General Public License v3.0](LICENSE) (GPL-3.0-or-later).
+- **Privacy Policy:** See [PRIVACY.md](PRIVACY.md) for data access, optional exports, retention and elevated tracing.
 - **Contributor License Agreement (CLA):** All external contributions are subject to the terms outlined in [CONTRIBUTING.md](CONTRIBUTING.md), ensuring unified copyright ownership and protecting corporate acquisition (M&A) and commercial dual-licensing rights.
 
 ---

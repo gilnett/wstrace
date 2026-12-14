@@ -2,6 +2,8 @@
 
 use clap::{Parser, Subcommand, ValueEnum};
 
+use crate::event::EventCategory;
+
 #[derive(Parser, Debug)]
 #[command(
     name = "wstrace",
@@ -178,6 +180,25 @@ pub enum Commands {
 pub enum OutputMode {
     Tui,
     Stream,
+}
+
+/// Parses the `-c`/`--category` CLI option into an optional `EventCategory` filter.
+/// Returns `Ok(None)` for `"all"`, `Ok(Some(cat))` for a specific category, or `Err`
+/// on unrecognized input.
+pub fn parse_category_filter(raw: &str) -> std::result::Result<Option<EventCategory>, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "all" => Ok(None),
+        "file" => Ok(Some(EventCategory::FileSystem)),
+        "reg" => Ok(Some(EventCategory::Registry)),
+        "net" => Ok(Some(EventCategory::Network)),
+        "proc" => Ok(Some(EventCategory::Process)),
+        "mem" => Ok(Some(EventCategory::Memory)),
+        "err" => Ok(Some(EventCategory::Error)),
+        other => Err(format!(
+            "Invalid category '{}'. Expected one of: all, file, reg, net, proc, mem, err.",
+            other
+        )),
+    }
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use std::sync::mpsc::Receiver;
 
-use crate::cli::Cli;
+use crate::cli::{parse_category_filter, Cli};
 use crate::event::{sanitize_terminal_text, TraceEvent};
 
 const MAX_EVENTS_PER_TICK: usize = 512;
@@ -36,6 +36,7 @@ pub fn run_stream(event_rx: Receiver<TraceEvent>, args: &Cli, target_pid: u32) -
     let timeout = args
         .duration
         .map(|d| std::time::Instant::now() + Duration::from_secs(d));
+    let category_filter = parse_category_filter(&args.category).ok().flatten();
     let mut active_pid = target_pid;
     let max_buffer = args.buffer_size.max(1);
     let mut collected_events: VecDeque<TraceEvent> = VecDeque::with_capacity(max_buffer.min(1000));
@@ -69,6 +70,14 @@ pub fn run_stream(event_rx: Receiver<TraceEvent>, args: &Cli, target_pid: u32) -
             let mut passes = true;
             if args.only_failures && !ev.is_failure {
                 passes = false;
+            }
+
+            if passes {
+                if let Some(cat) = category_filter {
+                    if ev.category != cat {
+                        passes = false;
+                    }
+                }
             }
 
             if passes {

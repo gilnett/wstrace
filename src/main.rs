@@ -9,13 +9,14 @@ use std::sync::mpsc::sync_channel;
 use clap::Parser;
 
 use wstrace::capture::{spawn_target_process, EtwConsumer, NetworkProbe, Win32Probe};
-use wstrace::cli::{Cli, Commands, OutputMode};
+use wstrace::cli::{parse_category_filter, Cli, Commands, OutputMode};
 use wstrace::event::TraceEvent;
 use wstrace::output;
 use wstrace::tui::{self, app::App};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Cli::parse();
+    let category_filter = parse_category_filter(&args.category)?;
 
     // Resolve target PID and process name
     let (target_pid, target_name) = match &args.command {
@@ -82,11 +83,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 args.include_pattern.clone(),
                 args.exclude_pattern.clone(),
                 args.buffer_size,
-            );
-            tui::run_tui(app, event_rx).unwrap_or_else(|e| {
-                eprintln!("[ERROR] TUI error: {:?}", e);
-                Vec::new()
-            })
+            )
+            .with_category(category_filter);
+            tui::run_tui_with_options(app, event_rx, args.duration, args.output.as_deref())
+                .unwrap_or_else(|e| {
+                    eprintln!("[ERROR] TUI error: {:?}", e);
+                    Vec::new()
+                })
         }
         OutputMode::Stream => output::run_stream(event_rx, &args, target_pid),
     };

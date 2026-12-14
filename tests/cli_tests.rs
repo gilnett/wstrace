@@ -217,3 +217,59 @@ fn test_e2e_missing_binary_exits_nonzero() {
         stderr
     );
 }
+
+#[test]
+fn test_e2e_invalid_category_rejected() {
+    let bin = env!("CARGO_BIN_EXE_wstrace");
+    let output = std::process::Command::new(bin)
+        .args(["-m", "stream", "-c", "invalid_category_xyz", "all"])
+        .output()
+        .expect("execute wstrace binary");
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Invalid category"),
+        "Expected Invalid category error, got: {}",
+        stderr
+    );
+}
+
+#[test]
+fn test_e2e_stream_category_filter_enforced() {
+    let bin = env!("CARGO_BIN_EXE_wstrace");
+    let json_path =
+        std::env::temp_dir().join(format!("wstrace_e2e_cat_{}.json", std::process::id()));
+
+    let output = std::process::Command::new(bin)
+        .args([
+            "-m",
+            "stream",
+            "-c",
+            "net",
+            "-d",
+            "2",
+            "--export-json",
+            json_path.to_str().expect("utf8 json path"),
+            "run",
+            "cmd.exe",
+            "/C",
+            "exit",
+            "0",
+        ])
+        .output()
+        .expect("execute wstrace binary");
+
+    assert!(output.status.success());
+    let raw = std::fs::read_to_string(&json_path).expect("read json");
+    let events: Vec<serde_json::Value> = serde_json::from_str(&raw).expect("valid JSON");
+    for ev in &events {
+        assert_eq!(
+            ev["category"].as_str(),
+            Some("Network"),
+            "Non-Network event leaked through -c net in stream mode: {:?}",
+            ev
+        );
+    }
+    let _ = std::fs::remove_file(&json_path);
+}

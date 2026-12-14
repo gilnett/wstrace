@@ -31,3 +31,24 @@ pub fn spawn_target_process(
     let pid = child.id();
     Ok(LaunchedProcess { pid, child })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_spawn_missing_binary_returns_error() {
+        let res = spawn_target_process("nonexistent_wstrace_binary_xyz_999.exe", &[], false);
+        assert!(res.is_err());
+    }
+
+    #[test]
+    fn test_spawn_benign_windows_command_succeeds() {
+        let args = vec!["/C".to_string(), "exit".to_string(), "0".to_string()];
+        let mut launched =
+            spawn_target_process("cmd.exe", &args, false).expect("cmd.exe should spawn");
+        assert!(launched.pid > 0);
+        let status = launched.child.wait().expect("wait for child");
+        assert!(status.success());
+    }
+}

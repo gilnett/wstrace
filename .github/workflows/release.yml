@@ -32,15 +32,22 @@ jobs:
       - name: Extract Version Tag
         id: get_version
         shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $tag = "${{ inputs.tag_name }}"
+          if ($env:EVENT_NAME -eq "workflow_dispatch") {
+            $tag = $env:INPUT_TAG
           } else {
-            $tag = "${{ github.ref_name }}"
+            $tag = $env:REF_NAME
+          }
+          if ($tag -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$') {
+            throw "Invalid release tag format: '$tag'"
           }
           if ($tag -notmatch '^v') { $tag = "v$tag" }
           Write-Host "Detected tag: $tag"
-          "version_tag=$tag" >> $env:GITHUB_OUTPUT
+          "version_tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -51,19 +58,23 @@ jobs:
 
       - name: Package Zip Archive
         shell: pwsh
+        env:
+          VERSION_TAG: ${{ steps.get_version.outputs.version_tag }}
+          ARCH_NAME: ${{ matrix.arch_name }}
+          TARGET_TRIPLE: ${{ matrix.target }}
         run: |
-          $tag = "${{ steps.get_version.outputs.version_tag }}"
-          $dist = "dist-${{ matrix.arch_name }}"
+          $tag = $env:VERSION_TAG
+          $dist = "dist-$env:ARCH_NAME"
           New-Item -ItemType Directory -Path $dist -Force | Out-Null
           
           $staging = "$dist/staging"
           New-Item -ItemType Directory -Path $staging -Force | Out-Null
           
-          Copy-Item "target/${{ matrix.target }}/release/wstrace.exe" "$staging/wstrace.exe"
+          Copy-Item "target/$env:TARGET_TRIPLE/release/wstrace.exe" "$staging/wstrace.exe"
           Copy-Item "README.md" "$staging/README.md"
           Copy-Item "LICENSE" "$staging/LICENSE"
           
-          $zipName = "wstrace-$tag-windows-${{ matrix.arch_name }}.zip"
+          $zipName = "wstrace-$tag-windows-$env:ARCH_NAME.zip"
           $zipPath = "$dist/$zipName"
           Compress-Archive -Path "$staging/*" -DestinationPath $zipPath -Force
           Remove-Item -Path $staging -Recurse -Force
@@ -102,17 +113,25 @@ jobs:
       - name: Extract Tag Name
         id: release_tag
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ inputs.tag_name }}"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
-            TAG="${{ github.ref_name }}"
+            TAG="$REF_NAME"
+          fi
+          if [[ ! "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Error: Invalid release tag format: $TAG" >&2
+            exit 1
           fi
           [[ "$TAG" =~ ^v ]] || TAG="v$TAG"
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Create Draft GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           tag_name: ${{ steps.release_tag.outputs.tag }}
           name: "wstrace ${{ steps.release_tag.outputs.tag }}"
@@ -127,8 +146,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release_tag.outputs.tag }}
         run: |
-          TAG="${{ steps.release_tag.outputs.tag }}"
           VERSION="${TAG#v}"
           
           HASH_X86_64=$(grep -i "windows-x86_64.zip" final-assets/SHA256SUMS.txt | awk '{print $1}' | head -n 1)

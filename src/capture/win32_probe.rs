@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::SyncSender;
 use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, Thread32First, Thread32Next,
@@ -38,7 +38,7 @@ impl Win32Probe {
         }
     }
 
-    pub fn start_monitor(&self, event_tx: Sender<TraceEvent>) {
+    pub fn start_monitor(&self, event_tx: SyncSender<TraceEvent>) {
         if self.pid == 0 {
             self.start_system_monitor(event_tx);
             return;
@@ -102,7 +102,7 @@ impl Win32Probe {
                 format!("Target Process: {}", target_name)
             };
             event_id += 1;
-            let _ = event_tx.send(start_evt);
+            let _ = event_tx.try_send(start_evt);
 
             while running.load(Ordering::Relaxed) {
                 // 0. Detect target process exit code
@@ -168,7 +168,7 @@ impl Win32Probe {
                             exit_code, app_name
                         );
                         event_id += 1;
-                        let _ = event_tx.send(lex_evt);
+                        let _ = event_tx.try_send(lex_evt);
 
                         // 2. Emit ProcessHandOff
                         let mut handoff_evt = TraceEvent::new(
@@ -187,7 +187,7 @@ impl Win32Probe {
                         handoff_evt.details =
                             format!("Handoff to packaged application: {}", app_name);
                         event_id += 1;
-                        let _ = event_tx.send(handoff_evt);
+                        let _ = event_tx.try_send(handoff_evt);
 
                         // 3. Emit ProcessAttach for target app
                         let mut app_att_evt = TraceEvent::new(
@@ -203,7 +203,7 @@ impl Win32Probe {
                         app_att_evt.details =
                             format!("Attached to target application: {}", app_name);
                         event_id += 1;
-                        let _ = event_tx.send(app_att_evt);
+                        let _ = event_tx.try_send(app_att_evt);
 
                         if !h_proc.is_null() {
                             unsafe { CloseHandle(h_proc) };
@@ -218,24 +218,31 @@ impl Win32Probe {
                     }
                 }
 
-                if root_dead && track_children {
-                    // Check if any tracked child process is still running
+                if track_children && monitored_pids.len() > 1 {
+                    // Prune exited child PIDs each tick to prevent unbounded growth and PID reuse contamination
+                    let mut dead_children = Vec::new();
                     for &cpid in &monitored_pids {
                         if cpid != root_pid {
                             let ch =
                                 unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, cpid) };
-                            if !ch.is_null() {
+                            if ch.is_null() {
+                                dead_children.push(cpid);
+                            } else {
                                 let mut code = 0u32;
                                 let is_child_dead = unsafe {
                                     GetExitCodeProcess(ch, &mut code) != 0 && code != STILL_ACTIVE
                                 };
                                 unsafe { CloseHandle(ch) };
-                                if !is_child_dead {
+                                if is_child_dead {
+                                    dead_children.push(cpid);
+                                } else if root_dead {
                                     all_dead = false;
-                                    break;
                                 }
                             }
                         }
+                    }
+                    for dead_pid in dead_children {
+                        monitored_pids.remove(&dead_pid);
                     }
                 }
 
@@ -261,7 +268,7 @@ impl Win32Probe {
                         exit_code != 0,
                     );
                     evt.details = format!("Exit Code: {} (0x{:X})", exit_code, exit_code);
-                    let _ = event_tx.send(evt);
+                    let _ = event_tx.try_send(evt);
                     break;
                 }
 
@@ -305,7 +312,7 @@ impl Win32Probe {
                                         evt.details =
                                             format!("Parent PID: {}", pe.th32ParentProcessID);
                                         event_id += 1;
-                                        let _ = event_tx.send(evt);
+                                        let _ = event_tx.try_send(evt);
                                     }
 
                                     if Process32NextW(h_snap, &mut pe) == 0 {
@@ -375,7 +382,7 @@ impl Win32Probe {
                                             me.modBaseSize / 1024
                                         );
                                         event_id += 1;
-                                        let _ = event_tx.send(evt);
+                                        let _ = event_tx.try_send(evt);
                                     }
 
                                     if Module32NextW(h_snap, &mut me) == 0 {
@@ -422,7 +429,7 @@ impl Win32Probe {
                                     );
                                     evt.details = format!("{} Priority: {}", tag, te.tpBasePri);
                                     event_id += 1;
-                                    let _ = event_tx.send(evt);
+                                    let _ = event_tx.try_send(evt);
                                 }
 
                                 if Thread32Next(h_snap, &mut te) == 0 {
@@ -443,7 +450,7 @@ impl Win32Probe {
         });
     }
 
-    fn start_system_monitor(&self, event_tx: Sender<TraceEvent>) {
+    fn start_system_monitor(&self, event_tx: SyncSender<TraceEvent>) {
         let running = Arc::clone(&self.running);
 
         thread::spawn(move || {
@@ -466,7 +473,7 @@ impl Win32Probe {
             );
             start_evt.details = "System-wide trace active across all Windows processes".to_string();
             event_id += 1;
-            let _ = event_tx.send(start_evt);
+            let _ = event_tx.try_send(start_evt);
 
             let mut known_processes: HashMap<u32, String> = HashMap::new();
             let mut known_modules: HashSet<(u32, String)> = HashSet::new();
@@ -507,7 +514,7 @@ impl Win32Probe {
                                     pe.th32ParentProcessID
                                 );
                                 event_id += 1;
-                                let _ = event_tx.send(evt);
+                                let _ = event_tx.try_send(evt);
                             }
 
                             if Process32NextW(h_snap, &mut pe) == 0 {
@@ -568,7 +575,7 @@ impl Win32Probe {
                         );
                         evt.details = format!("New process spawned (Parent PID: {})", parent_pid);
                         event_id += 1;
-                        let _ = event_tx.send(evt);
+                        let _ = event_tx.try_send(evt);
 
                         // Capture loaded modules for the new process
                         unsafe {
@@ -618,7 +625,7 @@ impl Win32Probe {
                                                 me.modBaseSize / 1024
                                             );
                                             event_id += 1;
-                                            let _ = event_tx.send(m_evt);
+                                            let _ = event_tx.try_send(m_evt);
                                         }
 
                                         if Module32NextW(h_mod, &mut me) == 0 {
@@ -655,7 +662,7 @@ impl Win32Probe {
                     );
                     evt.details = format!("Process terminated (PID: {})", dead_pid);
                     event_id += 1;
-                    let _ = event_tx.send(evt);
+                    let _ = event_tx.try_send(evt);
                 }
 
                 thread::sleep(Duration::from_millis(150));
@@ -699,7 +706,8 @@ fn find_handoff_process(
                             .unwrap_or(pe.szExeFile.len())],
                     );
                     let lower = exe_name.to_lowercase();
-                    if lower.contains(clean_target) {
+                    let expected_exe = format!("{}.exe", clean_target);
+                    if lower == clean_target || lower == expected_exe {
                         matches.push((pe_id, exe_name));
                     }
                 }
@@ -712,5 +720,45 @@ fn find_handoff_process(
 
         // Pick highest PID (latest spawned in Windows)
         matches.into_iter().max_by_key(|(pid, _)| *pid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::sync_channel;
+
+    #[test]
+    fn test_win32_probe_new_and_idempotent_stop() {
+        let probe = Win32Probe::new(1234, "notepad.exe".to_string(), true);
+        probe.stop();
+        probe.stop();
+        assert!(!probe.running.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn test_win32_probe_nonexistent_pid_emits_exit_cleanly() {
+        let probe = Win32Probe::new(u32::MAX - 3, "missing.exe".to_string(), false);
+        let (tx, rx) = sync_channel(64);
+        probe.start_monitor(tx);
+        let mut saw_exit = false;
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            if let Ok(ev) = rx.recv_timeout(Duration::from_millis(100)) {
+                if ev.operation == "ProcessExit" {
+                    saw_exit = true;
+                    break;
+                }
+            }
+        }
+        probe.stop();
+        assert!(saw_exit, "Expected ProcessExit event for nonexistent PID");
+    }
+
+    #[test]
+    fn test_find_handoff_process_rejects_unmatched_name() {
+        let monitored = HashSet::new();
+        let res = find_handoff_process("wstrace_no_such_process_xyz_999", 0, &monitored);
+        assert!(res.is_none());
     }
 }

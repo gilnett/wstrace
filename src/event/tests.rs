@@ -152,3 +152,74 @@ fn test_event_builder_methods() {
     assert_eq!(event_unmapped_nt_warn.result, "0x80000999");
     assert!(event_unmapped_nt_warn.is_failure);
 }
+
+#[test]
+fn test_current_timestamp_format_and_bounds() {
+    let ts = current_timestamp();
+    assert_eq!(ts.len(), 12, "Expected HH:MM:SS.mmm format, got '{}'", ts);
+    assert_eq!(&ts[2..3], ":");
+    assert_eq!(&ts[5..6], ":");
+    assert_eq!(&ts[8..9], ".");
+    let hh: u32 = ts[0..2].parse().expect("valid hour");
+    let mm: u32 = ts[3..5].parse().expect("valid minute");
+    let ss: u32 = ts[6..8].parse().expect("valid second");
+    let ms: u32 = ts[9..12].parse().expect("valid millisecond");
+    assert!(hh <= 23);
+    assert!(mm <= 59);
+    assert!(ss <= 59);
+    assert!(ms <= 999);
+}
+
+#[test]
+fn test_sanitize_terminal_text_strips_ansi_c0_c1_and_bidi() {
+    assert_eq!(
+        sanitize_terminal_text("C:\\Windows\\notepad.exe"),
+        "C:\\Windows\\notepad.exe"
+    );
+    assert_eq!(
+        sanitize_terminal_text("\x1b[31mfake\x1b[0m"),
+        "?[31mfake?[0m"
+    );
+    assert_eq!(
+        sanitize_terminal_text("line1\r\nline2\t\x00\x7f"),
+        "line1??line2???"
+    );
+    assert_eq!(
+        sanitize_terminal_text("a\u{009B}2Jb\u{009D}52;c;X"),
+        "a?2Jb?52;c;X"
+    );
+    assert_eq!(sanitize_terminal_text("doc\u{202E}gpj.exe"), "doc?gpj.exe");
+}
+
+#[test]
+fn test_trace_event_json_roundtrip_and_categories() {
+    let categories = [
+        (EventCategory::FileSystem, "FILE"),
+        (EventCategory::Registry, "REG"),
+        (EventCategory::Network, "NET"),
+        (EventCategory::Process, "PROC"),
+        (EventCategory::Memory, "MEM"),
+        (EventCategory::Error, "ERR"),
+    ];
+    for (cat, label) in categories {
+        assert_eq!(cat.as_str(), label);
+    }
+
+    let ev = TraceEvent::new(
+        42,
+        1234,
+        5678,
+        EventCategory::Network,
+        "TcpConnect",
+        "127.0.0.1:443",
+        "STATUS_SUCCESS",
+        false,
+    );
+    let json = serde_json::to_string(&ev).expect("serialize TraceEvent");
+    let decoded: TraceEvent = serde_json::from_str(&json).expect("deserialize TraceEvent");
+    assert_eq!(decoded.id, 42);
+    assert_eq!(decoded.pid, 1234);
+    assert_eq!(decoded.tid, 5678);
+    assert_eq!(decoded.category, EventCategory::Network);
+    assert_eq!(decoded.target, "127.0.0.1:443");
+}

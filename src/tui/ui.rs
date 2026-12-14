@@ -8,7 +8,7 @@ use ratatui::{
     Frame,
 };
 
-use crate::event::EventCategory;
+use crate::event::{sanitize_terminal_text, EventCategory};
 use crate::tui::app::App;
 
 pub fn render(frame: &mut Frame, app: &mut App) {
@@ -99,7 +99,7 @@ fn render_header(frame: &mut Frame, area: Rect, app: &App) {
         ),
         Span::raw(" | Target: "),
         Span::styled(
-            format!("{}{}", app.target_name, target_tag),
+            format!("{}{}", sanitize_terminal_text(&app.target_name), target_tag),
             Style::default()
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD),
@@ -178,30 +178,31 @@ fn render_events_table(frame: &mut Frame, area: Rect, app: &mut App) {
                 _ => Cell::from(ev.operation.as_str()),
             };
 
-            let details_cell = if ev.details.starts_with("[Launcher]") {
+            let safe_details = sanitize_terminal_text(&ev.details);
+            let details_cell = if safe_details.starts_with("[Launcher]") {
                 Cell::from(Span::styled(
-                    ev.details.as_str(),
+                    safe_details,
                     Style::default().fg(Color::Rgb(255, 200, 100)),
                 ))
-            } else if ev.details.starts_with("[Target App]") {
+            } else if safe_details.starts_with("[Target App]") {
                 Cell::from(Span::styled(
-                    ev.details.as_str(),
+                    safe_details,
                     Style::default().fg(Color::Rgb(120, 230, 120)),
                 ))
             } else {
-                Cell::from(ev.details.as_str())
+                Cell::from(safe_details)
             };
 
             Row::new(vec![
-                Cell::from(ev.timestamp.as_str()),
+                Cell::from(sanitize_terminal_text(&ev.timestamp)),
                 Cell::from(Span::styled(
                     ev.category.as_str(),
                     Style::default().fg(cat_color),
                 )),
                 op_cell,
-                Cell::from(ev.target.as_str()),
+                Cell::from(sanitize_terminal_text(&ev.target)),
                 Cell::from(Span::styled(
-                    ev.result.as_str(),
+                    sanitize_terminal_text(&ev.result),
                     Style::default().fg(res_color),
                 )),
                 details_cell,
@@ -256,11 +257,15 @@ fn render_detail_pane(frame: &mut Frame, area: Rect, app: &App) {
         vec![
             Line::from(vec![
                 Span::styled("Operation: ", Style::default().fg(Color::Yellow)),
-                Span::raw(format!("{} (TID: {})", ev.operation, ev.tid)),
+                Span::raw(format!(
+                    "{} (TID: {})",
+                    sanitize_terminal_text(&ev.operation),
+                    ev.tid
+                )),
                 Span::raw(" | "),
                 Span::styled("Result: ", Style::default().fg(Color::Yellow)),
                 Span::styled(
-                    &ev.result,
+                    sanitize_terminal_text(&ev.result),
                     if ev.is_failure {
                         Style::default().fg(Color::Red)
                     } else {
@@ -270,11 +275,11 @@ fn render_detail_pane(frame: &mut Frame, area: Rect, app: &App) {
             ]),
             Line::from(vec![
                 Span::styled("Target: ", Style::default().fg(Color::Cyan)),
-                Span::raw(&ev.target),
+                Span::raw(sanitize_terminal_text(&ev.target)),
             ]),
             Line::from(vec![
                 Span::styled("Metadata: ", Style::default().fg(Color::Magenta)),
-                Span::raw(&ev.details),
+                Span::raw(sanitize_terminal_text(&ev.details)),
             ]),
         ]
     } else {

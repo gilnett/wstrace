@@ -38,8 +38,14 @@ pub fn run_tui(mut app: App, rx: Receiver<TraceEvent>) -> Result<Vec<TraceEvent>
     terminal.show_cursor()?;
 
     res?;
-    Ok(app.events.into_iter().collect())
+    Ok(app
+        .filtered_events()
+        .into_iter()
+        .map(|(_, ev)| ev.clone())
+        .collect())
 }
+
+const MAX_TUI_EVENTS_PER_FRAME: usize = 1024;
 
 fn run_loop(
     terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
@@ -47,9 +53,14 @@ fn run_loop(
     rx: Receiver<TraceEvent>,
 ) -> Result<()> {
     while !app.should_quit {
-        // Drain incoming event bus in non-blocking loop
-        while let Ok(ev) = rx.try_recv() {
+        // Bound per-frame drain so high-rate event floods cannot starve rendering or input
+        let mut drained = 0usize;
+        while drained < MAX_TUI_EVENTS_PER_FRAME {
+            let Ok(ev) = rx.try_recv() else {
+                break;
+            };
             app.push_event(ev);
+            drained += 1;
         }
 
         terminal.draw(|f| ui::render(f, app))?;

@@ -153,3 +153,67 @@ fn test_cli_integration_invalid_buffer_size_fails() {
     // Assert
     assert!(result.is_err());
 }
+
+#[test]
+fn test_e2e_stream_export_json_and_ndjson_output() {
+    let bin = env!("CARGO_BIN_EXE_wstrace");
+    let pid = std::process::id();
+    let json_path = std::env::temp_dir().join(format!("wstrace_e2e_{}.json", pid));
+    let ndjson_path = std::env::temp_dir().join(format!("wstrace_e2e_{}.ndjson", pid));
+
+    let output = std::process::Command::new(bin)
+        .args([
+            "-m",
+            "stream",
+            "-d",
+            "2",
+            "--export-json",
+            json_path.to_str().expect("utf8 json path"),
+            "-o",
+            ndjson_path.to_str().expect("utf8 ndjson path"),
+            "run",
+            "cmd.exe",
+            "/C",
+            "exit",
+            "0",
+        ])
+        .output()
+        .expect("execute wstrace binary");
+
+    assert!(
+        output.status.success(),
+        "wstrace stream run failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(json_path.exists(), "JSON export file was not created");
+    assert!(ndjson_path.exists(), "NDJSON output file was not created");
+
+    let json_raw = std::fs::read_to_string(&json_path).expect("read json export");
+    let parsed: serde_json::Value = serde_json::from_str(&json_raw).expect("valid JSON array");
+    assert!(parsed.is_array());
+
+    let ndjson_raw = std::fs::read_to_string(&ndjson_path).expect("read ndjson");
+    for line in ndjson_raw.lines().filter(|l| !l.trim().is_empty()) {
+        let _: serde_json::Value = serde_json::from_str(line).expect("valid NDJSON line");
+    }
+
+    let _ = std::fs::remove_file(&json_path);
+    let _ = std::fs::remove_file(&ndjson_path);
+}
+
+#[test]
+fn test_e2e_missing_binary_exits_nonzero() {
+    let bin = env!("CARGO_BIN_EXE_wstrace");
+    let output = std::process::Command::new(bin)
+        .args(["-m", "stream", "run", "wstrace_missing_binary_xyz_999.exe"])
+        .output()
+        .expect("execute wstrace binary");
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Failed to spawn process"),
+        "Expected descriptive spawn error, got: {}",
+        stderr
+    );
+}

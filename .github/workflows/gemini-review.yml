@@ -20,7 +20,7 @@ jobs:
       github.repository == 'gilnett/wstrace' &&
       (
         (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
-        (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open' && contains(github.event.comment.body, '@gemini review'))
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) && contains(github.event.comment.body, '@gemini review'))
       )
     steps:
       - name: Generate PR Review with Gemini
@@ -49,10 +49,11 @@ jobs:
             }
 
             // 1. Check review quota (max 3 reviews per 24-hour rolling window)
-            const { data: comments } = await github.rest.issues.listComments({
+            const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: context.issue.number,
+              per_page: 100
             });
 
             const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -136,30 +137,18 @@ jobs:
               }
             }
 
-            // Attempt to load AGENTS.md dynamically from the repository
+            // Load AGENTS.md strictly from the trusted default branch (never from an untrusted PR head)
             let agentsContent = "";
             try {
               const { data: fileData } = await github.rest.repos.getContent({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                path: "AGENTS.md",
-                ref: `refs/pull/${context.issue.number}/head`
+                path: "AGENTS.md"
               });
               if (fileData && fileData.content) {
                 agentsContent = Buffer.from(fileData.content, 'base64').toString('utf8');
               }
-            } catch (_) {
-              try {
-                const { data: fileData } = await github.rest.repos.getContent({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  path: "AGENTS.md"
-                });
-                if (fileData && fileData.content) {
-                  agentsContent = Buffer.from(fileData.content, 'base64').toString('utf8');
-                }
-              } catch (_) {}
-            }
+            } catch (_) {}
 
             const promptParts = [
               "You are a Principal Systems Engineer and Rust Security Auditor conducting an in-depth code review for 'wstrace' (a zero-driver Windows system and Win32 API trace monitor written in 100% native Rust).",

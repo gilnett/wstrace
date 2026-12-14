@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{SyncSender, TrySendError};
 use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, NO_ERROR};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID,
@@ -45,7 +45,7 @@ impl NetworkProbe {
         }
     }
 
-    pub fn start(&self, event_tx: Sender<TraceEvent>) {
+    pub fn start(&self, event_tx: SyncSender<TraceEvent>) {
         let monitored_pid = self.pid;
         let target_name = self.target_name.clone();
         let running = Arc::clone(&self.running);
@@ -106,7 +106,7 @@ impl NetworkProbe {
                             details,
                         };
 
-                        if event_tx.send(event).is_err() {
+                        if matches!(event_tx.try_send(event), Err(TrySendError::Disconnected(_))) {
                             return;
                         }
                     }
@@ -399,7 +399,7 @@ mod tests {
     #[test]
     fn test_network_probe_lifecycle() {
         let probe = NetworkProbe::new(0, "SYSTEM-WIDE".to_string());
-        let (tx, _rx) = std::sync::mpsc::channel();
+        let (tx, _rx) = std::sync::mpsc::sync_channel(64);
         probe.start(tx);
         probe.stop();
         assert!(!probe.running.load(Ordering::Relaxed));

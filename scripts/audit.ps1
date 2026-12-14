@@ -484,10 +484,20 @@ if (Test-Path $wingetDir) {
         if ($wingetCmd) {
             try {
                 $wingetVal = & winget validate --manifest $wingetDir 2>&1
+                $wingetValText = ($wingetVal | Out-String).Trim()
                 if ($LASTEXITCODE -eq 0) {
                     Report-Success "winget validate passed with 0 errors."
+                } elseif ($wingetValText -match 'Manifest validation succeeded with warnings') {
+                    $warningLines = [regex]::Matches($wingetValText, 'Manifest Warning:[^\r\n]+') | ForEach-Object { $_.Value }
+                    $otherWarnings = $warningLines | Where-Object { $_ -notmatch 'schema header URL does not match the expected pattern' }
+                    if ($warningLines.Count -gt 0 -and (-not $otherWarnings)) {
+                        Report-Warn "winget validate succeeded with schema-header warnings (older winget CLI does not recognize schema $minWingetSchema yet)."
+                        Report-Success "winget validate passed (manifest structure valid)."
+                    } else {
+                        Report-Failure "winget validate reported warnings:`n$wingetValText"
+                    }
                 } else {
-                    Report-Failure "winget validate failed:`n$wingetVal"
+                    Report-Failure "winget validate failed:`n$wingetValText"
                 }
             } catch {
                 Report-Warn "winget CLI execution unavailable in this environment: $($_.Exception.Message)"

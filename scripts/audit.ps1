@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     wstrace Local Quality, Security, Packaging, and Hardening Audit Suite.
 .DESCRIPTION
@@ -16,6 +16,10 @@
     11. Packaging manifests validation (Scoop JSON & Winget YAML)
     12. Git commit title length hygiene (<= 72 chars)
     13. PowerShell scripts static analysis (PSScriptAnalyzer)
+    14. Unused dependencies detection (cargo-machete)
+    15. License compliance & lockfile hygiene (cargo-deny)
+    16. Binary footprint & bloat profiler (cargo-bloat)
+    17. Semantic Versioning public API integrity (cargo-semver-checks)
 #>
 
 [CmdletBinding()]
@@ -23,7 +27,10 @@ param(
     [switch]$SkipTests = $false,
     [switch]$SkipBench = $false,
     [switch]$RunLeakBench = $false,
-    [switch]$FailFast = $false
+    [switch]$RunMiri = $false,
+    [switch]$RunCoverage = $false,
+    [switch]$FailFast = $false,
+    [switch]$CheckUrls = $false
 )
 
 $ErrorActionPreference = "Continue"
@@ -63,7 +70,7 @@ Write-AuditHeader "Starting wstrace Quality & Security Audit"
 # ----------------------------------------------------
 # 1. Anti-Binary & Git Hygiene Check
 # ----------------------------------------------------
-Write-Host "`n--> [1/13] Inspecting Git tree for binary leaks..." -ForegroundColor White
+Write-Host "`n--> [1/17] Inspecting Git tree for binary leaks..." -ForegroundColor White
 $trackedBinaries = git ls-files | Where-Object { $_ -match '\.(exe|zip|msi|dll|pdb|tar|gz)$' }
 if ($trackedBinaries) {
     Report-Failure "Tracked binary files detected in Git: $trackedBinaries"
@@ -74,7 +81,7 @@ if ($trackedBinaries) {
 # ----------------------------------------------------
 # 2. Code Formatting (rustfmt)
 # ----------------------------------------------------
-Write-Host "`n--> [2/13] Verifying Rust formatting (cargo fmt --check)..." -ForegroundColor White
+Write-Host "`n--> [2/17] Verifying Rust formatting (cargo fmt --check)..." -ForegroundColor White
 try {
     $fmtOut = & cargo fmt --check 2>&1
     if ($LASTEXITCODE -eq 0) {
@@ -89,7 +96,7 @@ try {
 # ----------------------------------------------------
 # 3. Static Analysis & Security Lints (clippy)
 # ----------------------------------------------------
-Write-Host "`n--> [3/13] Running Clippy linter with strict zero-warning policy..." -ForegroundColor White
+Write-Host "`n--> [3/17] Running Clippy linter with strict zero-warning policy..." -ForegroundColor White
 try {
     $clippyOut = & cargo clippy --all-targets -- -D warnings 2>&1
     if ($LASTEXITCODE -eq 0) {
@@ -105,7 +112,7 @@ try {
 # 4. Unit & Performance Tests
 # ----------------------------------------------------
 if (-not $SkipTests) {
-    Write-Host "`n--> [4/13] Executing Unit & Performance tests..." -ForegroundColor White
+    Write-Host "`n--> [4/17] Executing Unit & Performance tests..." -ForegroundColor White
     try {
         $testOut = & cargo test 2>&1
         if ($LASTEXITCODE -eq 0) {
@@ -124,7 +131,7 @@ if (-not $SkipTests) {
 # 5. Micro-Benchmark Suite Integrity (Divan)
 # ----------------------------------------------------
 if (-not $SkipBench) {
-    Write-Host "`n--> [5/13] Verifying Divan micro-benchmarks integrity (cargo bench --no-run)..." -ForegroundColor White
+    Write-Host "`n--> [5/17] Verifying Divan micro-benchmarks integrity (cargo bench --no-run)..." -ForegroundColor White
     try {
         $benchOut = & cargo bench --no-run 2>&1
         if ($LASTEXITCODE -eq 0) {
@@ -142,7 +149,7 @@ if (-not $SkipBench) {
 # ----------------------------------------------------
 # 6. Dependency Tree Validation (cargo tree)
 # ----------------------------------------------------
-Write-Host "`n--> [6/13] Validating dependency tree (cargo tree) for zero bloat..." -ForegroundColor White
+Write-Host "`n--> [6/17] Validating dependency tree (cargo tree) for zero bloat..." -ForegroundColor White
 try {
     $treeOut = & cargo tree 2>&1
     if ($LASTEXITCODE -eq 0) {
@@ -168,14 +175,14 @@ try {
 # ----------------------------------------------------
 # 7. Dependency Security Audit (cargo-audit)
 # ----------------------------------------------------
-Write-Host "`n--> [7/13] Checking for dependency vulnerabilities (RustSec)..." -ForegroundColor White
+Write-Host "`n--> [7/17] Checking for dependency vulnerabilities (RustSec)..." -ForegroundColor White
 $cargoAuditCmd = Get-Command "cargo-audit" -ErrorAction SilentlyContinue
 if ($null -eq $cargoAuditCmd) {
     Report-Warn "cargo-audit is not installed locally. (It will still run automatically in CI)."
     Write-Host "       Tip: Run 'cargo install cargo-audit' to enable local CVE scanning." -ForegroundColor Gray
 } else {
     try {
-        $auditOut = & cargo audit 2>&1
+        $auditOut = & cargo audit --deny warnings 2>&1
         if ($LASTEXITCODE -eq 0) {
             Report-Success "Zero known vulnerabilities (RustSec database checked)."
         } else {
@@ -189,7 +196,7 @@ if ($null -eq $cargoAuditCmd) {
 # ----------------------------------------------------
 # 8. CLI Documentation Synchronization Verification
 # ----------------------------------------------------
-Write-Host "`n--> [8/13] Verifying CLI documentation synchronization (src/cli.rs vs docs/CLI_REFERENCE.md)..." -ForegroundColor White
+Write-Host "`n--> [8/17] Verifying CLI documentation synchronization (src/cli.rs vs docs/CLI_REFERENCE.md)..." -ForegroundColor White
 $cliRsPath = Join-Path $Root "src\cli.rs"
 $cliRefPath = Join-Path $Root "docs\CLI_REFERENCE.md"
 if ((Test-Path $cliRsPath) -and (Test-Path $cliRefPath)) {
@@ -254,7 +261,7 @@ if ((Test-Path $cliRsPath) -and (Test-Path $cliRefPath)) {
 # ----------------------------------------------------
 # 9. Static Security & Secrets Scanner
 # ----------------------------------------------------
-Write-Host "`n--> [9/13] Scanning for hardcoded secrets and personal workstation paths..." -ForegroundColor White
+Write-Host "`n--> [9/17] Scanning for hardcoded secrets and personal workstation paths..." -ForegroundColor White
 $scanDirs = @("src", "docs", "packaging", "scripts")
 $secFailures = @()
 $personalPathRegex = [regex]'[A-Za-z]:\\Users\\[a-zA-Z0-9_\-]+'
@@ -297,7 +304,7 @@ if ($secFailures.Count -gt 0) {
 # ----------------------------------------------------
 # 10. Source Code & Comment Hygiene (Anti-Emoji & English-Only)
 # ----------------------------------------------------
-Write-Host "`n--> [10/13] Enforcing source code hygiene (Anti-Emoji & English-Only comments)..." -ForegroundColor White
+Write-Host "`n--> [10/17] Enforcing source code hygiene (Anti-Emoji & English-Only comments)..." -ForegroundColor White
 $hygieneErrors = @()
 $emojiFiles = Get-ChildItem -Path $Root -Recurse -File | Where-Object {
     ($_.FullName -notmatch '\\target\\') -and ($_.FullName -notmatch '\\\.git\\') -and
@@ -330,7 +337,7 @@ if ($hygieneErrors.Count -gt 0) {
 # ----------------------------------------------------
 # 11. Packaging Manifests & Version Sync Validation
 # ----------------------------------------------------
-Write-Host "`n--> [11/13] Validating Scoop & Winget manifests..." -ForegroundColor White
+Write-Host "`n--> [11/17] Validating Scoop & Winget manifests..." -ForegroundColor White
 
 # Extract Cargo.toml version
 $cargoContent = Get-Content (Join-Path $Root "Cargo.toml") -Raw
@@ -342,84 +349,187 @@ if ($cargoContent -match '(?m)^version\s*=\s*"([^"]+)"') {
     Report-Failure "Could not extract version from Cargo.toml"
 }
 
-# Validate Scoop JSON
-$scoopPath = Join-Path $Root "packaging\scoop\wstrace.json"
+# Validate Scoop JSON (auto-skip if project has no Scoop packaging)
+$scoopDir = Join-Path $Root "packaging\scoop"
 $scoopHash = $null
-if (Test-Path $scoopPath) {
-    try {
-        $scoopJson = Get-Content $scoopPath -Raw | ConvertFrom-Json
-        if (-not $scoopJson.version) {
-            Report-Failure "Scoop manifest missing 'version' field."
-        } elseif ($cargoVersion -and ($scoopJson.version -ne $cargoVersion)) {
-            Report-Failure "Scoop version ($($scoopJson.version)) does not match Cargo.toml ($cargoVersion)."
-        } else {
-            Report-Success "Scoop manifest valid (version: $($scoopJson.version))."
+if (Test-Path $scoopDir) {
+    $scoopFiles = Get-ChildItem -Path $scoopDir -Filter "*.json" -File
+    if (-not $scoopFiles -or $scoopFiles.Count -eq 0) {
+        Report-Failure "packaging/scoop directory exists but contains no .json manifest."
+    } else {
+        $scoopPath = $scoopFiles[0].FullName
+        try {
+            $scoopJson = Get-Content $scoopPath -Raw | ConvertFrom-Json
+            if (-not $scoopJson.version) {
+                Report-Failure "Scoop manifest missing 'version' field."
+            } elseif ($cargoVersion -and ($scoopJson.version -ne $cargoVersion)) {
+                Report-Failure "Scoop version ($($scoopJson.version)) does not match Cargo.toml ($cargoVersion)."
+            } else {
+                Report-Success "Scoop manifest valid (version: $($scoopJson.version))."
+            }
+            $scoopHash = $scoopJson.architecture.'64bit'.hash
+            if ($scoopHash -match '^[a-fA-F0-9]{64}$') {
+                Report-Success "Scoop SHA-256 checksum format valid ($($scoopHash.Substring(0, 8))...)."
+            } else {
+                Report-Failure "Scoop SHA-256 checksum is invalid or missing: '$scoopHash'"
+            }
+        } catch {
+            Report-Failure "Scoop manifest is not valid JSON: $_"
         }
-        $scoopHash = $scoopJson.architecture.'64bit'.hash
-        if ($scoopHash -match '^[a-fA-F0-9]{64}$') {
-            Report-Success "Scoop SHA-256 checksum format valid ($($scoopHash.Substring(0, 8))...)."
-        } else {
-            Report-Failure "Scoop SHA-256 checksum is invalid or missing: '$scoopHash'"
-        }
-    } catch {
-        Report-Failure "Scoop manifest is not valid JSON: $_"
     }
 } else {
-    Report-Failure "Scoop manifest not found at $scoopPath"
+    Write-Host " [SKIP] No packaging/scoop directory (project not distributed via Scoop)." -ForegroundColor Gray
 }
 
-# Validate Winget YAML
-$wingetPath = Join-Path $Root "packaging\winget\wstrace.yaml"
-if (Test-Path $wingetPath) {
-    $wingetContent = Get-Content $wingetPath -Raw
-    $wingetVerMatch = [regex]::Match($wingetContent, '(?m)^PackageVersion:\s*(\S+)')
-    $wingetLocaleMatch = [regex]::Match($wingetContent, '(?m)^PackageLocale:\s*(\S+)')
-    $wingetShaMatch = [regex]::Match($wingetContent, '(?m)^\s*InstallerSha256:\s*([a-fA-F0-9]{64})')
-    
-    if (-not $wingetVerMatch.Success) {
-        Report-Failure "Winget manifest missing 'PackageVersion'."
-    } elseif ($cargoVersion -and ($wingetVerMatch.Groups[1].Value -ne $cargoVersion)) {
-        Report-Failure "Winget PackageVersion ($($wingetVerMatch.Groups[1].Value)) does not match Cargo.toml ($cargoVersion)."
+# Validate Winget multi-file manifests (auto-skip if project is not on Winget)
+$wingetDir = Join-Path $Root "packaging\winget"
+if (Test-Path $wingetDir) {
+    $minWingetSchema = [version]"1.28.0"
+    $wingetFiles = Get-ChildItem -Path $wingetDir -Filter "*.yaml" -File
+    if (-not $wingetFiles -or $wingetFiles.Count -eq 0) {
+        Report-Failure "packaging/winget directory exists but contains no .yaml manifests."
     } else {
-        Report-Success "Winget manifest version synchronized ($($wingetVerMatch.Groups[1].Value))."
-    }
+        $foundTypes = @{}
+        $urlsToCheck = @()
 
-    if (-not $wingetLocaleMatch.Success) {
-        Report-Failure "Winget manifest missing mandatory 'PackageLocale'."
-    } else {
-        Report-Success "Winget mandatory PackageLocale present ($($wingetLocaleMatch.Groups[1].Value))."
-    }
+        foreach ($wf in $wingetFiles) {
+            $content = Get-Content $wf.FullName -Raw
+            $typeMatch = [regex]::Match($content, '(?m)^ManifestType:\s*(\S+)')
+            $verMatch = [regex]::Match($content, '(?m)^PackageVersion:\s*(\S+)')
+            $schemaVerMatch = [regex]::Match($content, '(?m)^ManifestVersion:\s*(\S+)')
+            $headerMatch = [regex]::Match($content, '(?m)^#\s*yaml-language-server:\s*\$schema=(\S+)')
 
-    if ($wingetShaMatch.Success) {
-        $wingetHash = $wingetShaMatch.Groups[1].Value
-        Report-Success "Winget InstallerSha256 format valid ($($wingetHash.Substring(0, 8))...)."
-        if ($scoopHash -and ($scoopHash.ToLower() -ne $wingetHash.ToLower())) {
-            Report-Failure "Scoop hash ($scoopHash) does not match Winget hash ($wingetHash)."
-        } else {
-            Report-Success "Scoop and Winget SHA-256 checksums are synchronized."
+            if (-not $typeMatch.Success) {
+                Report-Failure "Winget manifest '$($wf.Name)' missing 'ManifestType'."
+                continue
+            }
+
+            $mType = $typeMatch.Groups[1].Value
+            if ($mType -eq "singleton") {
+                Report-Failure "Winget manifest '$($wf.Name)' uses forbidden 'singleton' type (microsoft/winget-pkgs requires multi-file manifests)."
+                continue
+            }
+
+            $foundTypes[$mType] = $wf.FullName
+
+            if (-not $verMatch.Success) {
+                Report-Failure "Winget manifest '$($wf.Name)' missing 'PackageVersion'."
+            } elseif ($cargoVersion -and ($verMatch.Groups[1].Value -ne $cargoVersion)) {
+                Report-Failure "Winget '$($wf.Name)' PackageVersion ($($verMatch.Groups[1].Value)) does not match Cargo.toml ($cargoVersion)."
+            }
+
+            if (-not $schemaVerMatch.Success) {
+                Report-Failure "Winget manifest '$($wf.Name)' missing 'ManifestVersion'."
+            } else {
+                $schemaVerStr = $schemaVerMatch.Groups[1].Value
+                try {
+                    if ([version]$schemaVerStr -lt $minWingetSchema) {
+                        Report-Failure "Winget '$($wf.Name)' ManifestVersion ($schemaVerStr) is below required minimum ($minWingetSchema)."
+                    }
+                } catch {
+                    Report-Failure "Winget '$($wf.Name)' has invalid ManifestVersion '$schemaVerStr'."
+                }
+
+                $expectedSchemaUrl = "https://aka.ms/winget-manifest.$mType.$schemaVerStr.schema.json"
+                if (-not $headerMatch.Success) {
+                    Report-Failure "Winget '$($wf.Name)' missing yaml-language-server schema header."
+                } elseif ($headerMatch.Groups[1].Value -ne $expectedSchemaUrl) {
+                    Report-Failure "Winget '$($wf.Name)' schema header ($($headerMatch.Groups[1].Value)) does not match '$expectedSchemaUrl'."
+                }
+            }
+
+            if ($mType -eq "installer") {
+                $wingetShaMatch = [regex]::Match($content, '(?m)^\s*InstallerSha256:\s*([a-fA-F0-9]{64})')
+                if ($wingetShaMatch.Success) {
+                    $wingetHash = $wingetShaMatch.Groups[1].Value
+                    Report-Success "Winget InstallerSha256 format valid ($($wingetHash.Substring(0, 8))...)."
+                    if ($scoopHash -and ($scoopHash.ToLower() -ne $wingetHash.ToLower())) {
+                        Report-Failure "Scoop hash ($scoopHash) does not match Winget hash ($wingetHash)."
+                    } elseif ($scoopHash) {
+                        Report-Success "Scoop and Winget SHA-256 checksums are synchronized."
+                    }
+                } else {
+                    Report-Failure "Winget installer manifest '$($wf.Name)' missing valid 64-char InstallerSha256."
+                }
+            }
+
+            if ($mType -eq "defaultLocale") {
+                foreach ($field in @("PublisherUrl", "PackageUrl", "LicenseUrl", "PrivacyUrl")) {
+                    $fieldMatch = [regex]::Match($content, "(?m)^${field}:\s*(https://\S+)")
+                    if (-not $fieldMatch.Success) {
+                        Report-Failure "Winget defaultLocale '$($wf.Name)' missing required HTTPS field '$field' (Policy 1.5.1 / repo rules)."
+                    } else {
+                        $urlsToCheck += [PSCustomObject]@{ Field = $field; Url = $fieldMatch.Groups[1].Value }
+                    }
+                }
+                if (-not (Test-Path (Join-Path $Root "PRIVACY.md"))) {
+                    Report-Failure "Local PRIVACY.md not found at repository root (required for Winget Policy 1.5.1)."
+                }
+                if (-not (Test-Path (Join-Path $Root "LICENSE"))) {
+                    Report-Failure "Local LICENSE not found at repository root."
+                }
+            }
         }
-    } else {
-        Report-Failure "Winget manifest missing valid 64-char InstallerSha256."
-    }
 
-    # Run winget validate if winget CLI is present
-    $wingetCmd = Get-Command "winget" -ErrorAction SilentlyContinue
-    if ($wingetCmd) {
-        $wingetVal = & winget validate --manifest $wingetPath 2>&1
-        if ($LASTEXITCODE -eq 0) {
-            Report-Success "winget validate passed with 0 errors."
+        $requiredTypes = @("version", "installer", "defaultLocale")
+        $missingTypes = $requiredTypes | Where-Object { -not $foundTypes.ContainsKey($_) }
+        if ($missingTypes) {
+            Report-Failure "Winget multi-file manifest set incomplete; missing: $($missingTypes -join ', ')."
         } else {
-            Report-Failure "winget validate failed:`n$wingetVal"
+            Report-Success "Winget multi-file manifest set complete (version, installer, defaultLocale; schema >= $minWingetSchema)."
+        }
+
+        # Run winget validate if winget CLI is present and accessible
+        $wingetCmd = Get-Command "winget" -ErrorAction SilentlyContinue
+        if ($wingetCmd) {
+            try {
+                $wingetVal = & winget validate --manifest $wingetDir 2>&1
+                $wingetValText = ($wingetVal | Out-String).Trim()
+                if ($LASTEXITCODE -eq 0) {
+                    Report-Success "winget validate passed with 0 errors."
+                } elseif ($wingetValText -match 'Manifest validation succeeded with warnings') {
+                    $warningLines = [regex]::Matches($wingetValText, 'Manifest Warning:[^\r\n]+') | ForEach-Object { $_.Value }
+                    $otherWarnings = $warningLines | Where-Object { $_ -notmatch 'schema header URL does not match the expected pattern' }
+                    if ($warningLines.Count -gt 0 -and (-not $otherWarnings)) {
+                        Report-Warn "winget validate succeeded with schema-header warnings (older winget CLI does not recognize schema $minWingetSchema yet)."
+                        Report-Success "winget validate passed (manifest structure valid)."
+                    } else {
+                        Report-Failure "winget validate reported warnings:`n$wingetValText"
+                    }
+                } else {
+                    Report-Failure "winget validate failed:`n$wingetValText"
+                }
+            } catch {
+                Report-Warn "winget CLI execution unavailable in this environment: $($_.Exception.Message)"
+            }
+        } else {
+            Report-Warn "winget CLI not found in PATH; skipping 'winget validate --manifest'."
+        }
+
+        # Optional live URL check (-CheckUrls)
+        if ($CheckUrls -and $urlsToCheck.Count -gt 0) {
+            foreach ($entry in $urlsToCheck) {
+                try {
+                    $resp = Invoke-WebRequest -UseBasicParsing -Method Head -Uri $entry.Url -TimeoutSec 10
+                    if ($resp.StatusCode -eq 200) {
+                        Report-Success "Winget $($entry.Field) reachable (HTTP 200)."
+                    } else {
+                        Report-Failure "Winget $($entry.Field) returned HTTP $($resp.StatusCode): $($entry.Url)"
+                    }
+                } catch {
+                    Report-Failure "Winget $($entry.Field) unreachable ($($entry.Url)): $_"
+                }
+            }
         }
     }
 } else {
-    Report-Failure "Winget manifest not found at $wingetPath"
+    Write-Host " [SKIP] No packaging/winget directory (project not distributed via Winget)." -ForegroundColor Gray
 }
 
 # ----------------------------------------------------
 # 12. Git Commit Title Length Hygiene
 # ----------------------------------------------------
-Write-Host "`n--> [12/13] Verifying Git commit title length guidelines (<= 72 chars)..." -ForegroundColor White
+Write-Host "`n--> [12/17] Verifying Git commit title length guidelines (<= 72 chars)..." -ForegroundColor White
 try {
     $headTitle = (git log -1 --pretty=format:"%s" 2>&1)
     if ($headTitle) {
@@ -443,7 +553,7 @@ try {
 # ----------------------------------------------------
 # 13. PowerShell Scripts Static Analysis (PSScriptAnalyzer)
 # ----------------------------------------------------
-Write-Host "`n--> [13/13] Analyzing PowerShell scripts (*.ps1) with PSScriptAnalyzer..." -ForegroundColor White
+Write-Host "`n--> [13/17] Analyzing PowerShell scripts (*.ps1) with PSScriptAnalyzer..." -ForegroundColor White
 $psAnalyzerCmd = Get-Command "Invoke-ScriptAnalyzer" -ErrorAction SilentlyContinue
 if ($null -eq $psAnalyzerCmd) {
     Report-Warn "PSScriptAnalyzer is not installed locally. Run 'Install-Module -Name PSScriptAnalyzer -Scope CurrentUser'."
@@ -464,6 +574,132 @@ if ($null -eq $psAnalyzerCmd) {
         }
     } catch {
         Report-Failure "Invoke-ScriptAnalyzer execution failed: $_"
+    }
+}
+
+# ----------------------------------------------------
+# 14. Unused Dependencies Detection (cargo-machete)
+# ----------------------------------------------------
+Write-Host "`n--> [14/17] Scanning for unused dependencies (cargo-machete)..." -ForegroundColor White
+$macheteCmd = Get-Command "cargo-machete" -ErrorAction SilentlyContinue
+if ($null -eq $macheteCmd) {
+    Report-Warn "cargo-machete is not installed. Tip: Run 'cargo binstall cargo-machete -y' to enable unused dependency pruning."
+} else {
+    try {
+        $macheteOut = & cargo-machete $Root 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            Report-Success "Zero unused dependencies detected in Cargo.toml."
+        } else {
+            Report-Failure "Unused dependencies detected:`n$macheteOut"
+        }
+    } catch {
+        Report-Failure "cargo-machete execution failed: $_"
+    }
+}
+
+# ----------------------------------------------------
+# 15. License Compliance & Lockfile Hygiene (cargo-deny)
+# ----------------------------------------------------
+Write-Host "`n--> [15/17] Validating licenses, bans & duplicate crates (cargo-deny)..." -ForegroundColor White
+$denyCmd = Get-Command "cargo-deny" -ErrorAction SilentlyContinue
+if ($null -eq $denyCmd) {
+    Report-Warn "cargo-deny is not installed. Tip: Run 'cargo binstall cargo-deny -y' to enable license & duplicate crate checks."
+} else {
+    try {
+        $denyConfig = Join-Path $Root "deny.toml"
+        $denyArgs = if (Test-Path $denyConfig) { @("deny", "check") } else { @("deny", "check", "bans", "sources") }
+        $denyOut = & cargo $denyArgs 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            Report-Success "cargo-deny validation passed: 0 license violations or banned crates."
+        } else {
+            Report-Failure "cargo-deny detected issues:`n$denyOut"
+        }
+    } catch {
+        Report-Failure "cargo-deny execution failed: $_"
+    }
+}
+
+# ----------------------------------------------------
+# 16. Binary Footprint & Bloat Profiling (cargo-bloat)
+# ----------------------------------------------------
+Write-Host "`n--> [16/17] Analyzing binary footprint & crate bloat (cargo-bloat)..." -ForegroundColor White
+$bloatCmd = Get-Command "cargo-bloat" -ErrorAction SilentlyContinue
+if ($null -eq $bloatCmd) {
+    Report-Warn "cargo-bloat is not installed. Tip: Run 'cargo binstall cargo-bloat -y' to profile binary size allocations."
+} else {
+    try {
+        $bloatOut = & cargo bloat --release --crates -n 5 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            Report-Success "Binary bloat profile generated successfully (top 5 crates analyzed)."
+        } else {
+            Report-Warn "cargo-bloat could not profile release binary (run 'cargo build --release' first)."
+        }
+    } catch {
+        Report-Warn "cargo-bloat execution failed: $_"
+    }
+}
+
+# ----------------------------------------------------
+# 17. Semantic Versioning & Public API Integrity (cargo-semver-checks)
+# ----------------------------------------------------
+Write-Host "`n--> [17/17] Validating SemVer public API compatibility (cargo-semver-checks)..." -ForegroundColor White
+$semverCmd = Get-Command "cargo-semver-checks" -ErrorAction SilentlyContinue
+if ($null -eq $semverCmd) {
+    Report-Warn "cargo-semver-checks is not installed. Tip: Run 'cargo binstall cargo-semver-checks -y' to enforce API breaking change detection."
+} else {
+    try {
+        $semverOut = & cargo semver-checks check-release 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            Report-Success "SemVer public API validation passed: 0 breaking API changes."
+        } else {
+            Report-Failure "cargo-semver-checks reported breaking API changes:`n$semverOut"
+        }
+    } catch {
+        Report-Failure "cargo-semver-checks execution failed: $_"
+    }
+}
+
+# ----------------------------------------------------
+# Undefined Behavior Detection via Miri (Optional Hook)
+# ----------------------------------------------------
+if ($RunMiri) {
+    Write-Host "`n--> Executing Miri Undefined Behavior verification (cargo +nightly miri test)..." -ForegroundColor White
+    $miriCmd = Get-Command "cargo-miri" -ErrorAction SilentlyContinue
+    if ($null -eq $miriCmd) {
+        Report-Warn "Miri is not installed on this toolchain. Run 'rustup component add miri --toolchain nightly'."
+    } else {
+        try {
+            $miriOut = & cargo +nightly miri test --lib 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                Report-Success "Miri verification passed: 0 undefined behaviors detected in unsafe blocks."
+            } else {
+                Report-Failure "Miri detected undefined behavior:`n$miriOut"
+            }
+        } catch {
+            Report-Failure "cargo miri execution failed: $_"
+        }
+    }
+}
+
+# ----------------------------------------------------
+# LLVM Source Code Coverage (Optional Hook)
+# ----------------------------------------------------
+if ($RunCoverage) {
+    Write-Host "`n--> Measuring LLVM source code coverage (cargo-llvm-cov)..." -ForegroundColor White
+    $covCmd = Get-Command "cargo-llvm-cov" -ErrorAction SilentlyContinue
+    if ($null -eq $covCmd) {
+        Report-Warn "cargo-llvm-cov is not installed. Run 'cargo binstall cargo-llvm-cov -y'."
+    } else {
+        try {
+            $covOut = & cargo llvm-cov --no-report 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                Report-Success "LLVM source code coverage analysis completed."
+            } else {
+                Report-Failure "cargo-llvm-cov execution failed:`n$covOut"
+            }
+        } catch {
+            Report-Failure "cargo-llvm-cov execution failed: $_"
+        }
     }
 }
 

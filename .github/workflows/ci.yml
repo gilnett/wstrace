@@ -8,7 +8,7 @@ on:
     branches: [ main ]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -55,7 +55,7 @@ jobs:
       - name: Build Release Binary
         run: cargo build --release --target ${{ matrix.target }}
       - name: Upload Artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: wstrace-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/wstrace.exe

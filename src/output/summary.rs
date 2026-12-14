@@ -25,3 +25,37 @@ pub fn print_summary(target_name: &str, target_pid: u32, collected_events: &[Tra
     println!("  Unique Target Modules : {}", unique_targets.len());
     println!("========================================================");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::EventCategory;
+
+    #[test]
+    fn test_print_summary_handles_empty_and_populated_slices() {
+        print_summary("empty.exe", 1, &[]);
+        let events = vec![
+            TraceEvent::new(
+                1,
+                10,
+                1,
+                EventCategory::FileSystem,
+                "Open",
+                "a.dll",
+                "STATUS_SUCCESS",
+                false,
+            ),
+            TraceEvent::new(
+                2,
+                10,
+                1,
+                EventCategory::FileSystem,
+                "Open",
+                "b.dll",
+                "STATUS_ACCESS_DENIED",
+                true,
+            ),
+        ];
+        print_summary("app.exe", 10, &events);
+    }
+}

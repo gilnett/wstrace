@@ -1,6 +1,42 @@
 // wstrace - Event Data Structures
 
 use serde::{Deserialize, Serialize};
+use windows_sys::Win32::Foundation::SYSTEMTIME;
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+
+pub fn current_timestamp() -> String {
+    // SAFETY: GetLocalTime accepts a valid pointer to stack-allocated SYSTEMTIME
+    // storage and populates time fields without heap allocations or side effects.
+    unsafe {
+        let mut st = std::mem::MaybeUninit::<SYSTEMTIME>::uninit();
+        GetLocalTime(st.as_mut_ptr());
+        let st = st.assume_init();
+        format!(
+            "{:02}:{:02}:{:02}.{:03}",
+            st.wHour, st.wMinute, st.wSecond, st.wMilliseconds
+        )
+    }
+}
+
+/// Sanitizes untrusted strings before rendering to a terminal (stdout or TUI),
+/// stripping C0/C1 control characters (including ANSI/VT ESC, CSI, OSC) and
+/// Unicode BiDi override characters to prevent terminal escape injection.
+pub fn sanitize_terminal_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        let code = ch as u32;
+        let is_bidi = matches!(
+            code,
+            0x200E..=0x200F | 0x202A..=0x202E | 0x2066..=0x2069
+        );
+        if ch.is_control() || is_bidi {
+            out.push('?');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EventCategory {
@@ -52,7 +88,7 @@ impl TraceEvent {
         result: impl Into<String>,
         is_failure: bool,
     ) -> Self {
-        let now = chrono::Local::now().format("%H:%M:%S%.3f").to_string();
+        let now = current_timestamp();
         Self {
             id,
             timestamp: now,

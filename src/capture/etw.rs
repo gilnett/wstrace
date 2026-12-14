@@ -8,10 +8,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use chrono::Local;
-use crossbeam_channel::Sender;
+use std::sync::mpsc::SyncSender;
 use windows_sys::core::GUID;
-use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, NO_ERROR};
+use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, NO_ERROR};
 use windows_sys::Win32::System::Diagnostics::Etw::{
     CloseTrace, ControlTraceW, EnableTraceEx2, OpenTraceW, ProcessTrace, StartTraceW,
     CONTROLTRACE_HANDLE, EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_RECORD,
@@ -21,7 +20,8 @@ use windows_sys::Win32::System::Diagnostics::Etw::{
 };
 
 use crate::capture::elevation::detect_elevation;
-use crate::event::{EventCategory, TraceEvent};
+use crate::capture::qpc::read_qpc_ticks;
+use crate::event::{current_timestamp, EventCategory, TraceEvent};
 
 // Known Windows Kernel ETW Provider GUIDs
 pub const KERNEL_FILE_GUID: GUID = GUID {
@@ -54,7 +54,7 @@ pub const KERNEL_PROC_GUID: GUID = GUID {
 
 struct CallbackState {
     filter_pid: u32,
-    event_tx: Sender<TraceEvent>,
+    event_tx: SyncSender<TraceEvent>,
     event_counter: AtomicU64,
 }
 
@@ -73,7 +73,12 @@ impl EtwConsumer {
     }
 
     pub fn with_elevation(pid: u32, is_elevated: bool) -> Self {
-        let session_name = format!("wstrace-kernel-session-{}\0", std::process::id());
+        let nonce = read_qpc_ticks() as u64;
+        let session_name = format!(
+            "wstrace-kernel-session-{}-{:x}\0",
+            std::process::id(),
+            nonce
+        );
         Self {
             pid,
             running: Arc::new(AtomicBool::new(true)),
@@ -91,7 +96,7 @@ impl EtwConsumer {
         &self.session_name
     }
 
-    pub fn start(&self, event_tx: Sender<TraceEvent>) {
+    pub fn start(&self, event_tx: SyncSender<TraceEvent>) {
         if !self.is_elevated {
             // Unprivileged execution: kernel ETW sessions require SeProfileSingleProcessPrivilege.
             // Operation gracefully falls back to unprivileged probes (Win32Probe / NetworkProbe).
@@ -126,7 +131,7 @@ impl EtwConsumer {
             let start_status =
                 unsafe { StartTraceW(&mut session_handle, session_name_utf16.as_ptr(), props) };
 
-            if start_status != NO_ERROR && start_status != ERROR_ALREADY_EXISTS {
+            if start_status != NO_ERROR {
                 if start_status == ERROR_ACCESS_DENIED {
                     return;
                 }
@@ -134,6 +139,21 @@ impl EtwConsumer {
             }
 
             session_holder.store(session_handle.Value, Ordering::SeqCst);
+
+            // Guard against stop() racing before StartTraceW completed
+            if !running.load(Ordering::SeqCst) {
+                let mut stop_props_buffer = allocate_session_properties(&session_name);
+                let stop_props = stop_props_buffer.as_mut_ptr() as *mut EVENT_TRACE_PROPERTIES;
+                unsafe {
+                    ControlTraceW(
+                        session_handle,
+                        session_name_utf16.as_ptr(),
+                        stop_props,
+                        EVENT_TRACE_CONTROL_STOP,
+                    );
+                }
+                return;
+            }
 
             // Enable kernel providers
             enable_provider(session_handle, &KERNEL_FILE_GUID);
@@ -198,8 +218,8 @@ impl EtwConsumer {
     }
 
     pub fn stop(&self) {
-        self.running.store(false, Ordering::Relaxed);
-        let session_val = self.session_handle.load(Ordering::SeqCst);
+        self.running.store(false, Ordering::SeqCst);
+        let session_val = self.session_handle.swap(0, Ordering::SeqCst);
         if session_val != 0 {
             let session_name_utf16: Vec<u16> = self.session_name.encode_utf16().collect();
             let mut stop_props_buffer = allocate_session_properties(&self.session_name);
@@ -213,6 +233,12 @@ impl EtwConsumer {
                 );
             }
         }
+    }
+}
+
+impl Drop for EtwConsumer {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
@@ -255,15 +281,18 @@ unsafe extern "system" fn etw_record_callback(record: *mut EVENT_RECORD) {
         return;
     }
 
-    let header = (*record).EventHeader;
+    // SAFETY: ETW guarantees `record` is valid for the duration of the callback,
+    // and `UserContext` was created via Box::into_raw(CallbackState) and stays alive
+    // until ProcessTrace returns.
+    let (header, state) = unsafe {
+        let header = (*record).EventHeader;
+        let state_ptr = (*record).UserContext as *mut CallbackState;
+        if state_ptr.is_null() {
+            return;
+        }
+        (header, &*state_ptr)
+    };
     let event_pid = header.ProcessId;
-
-    let state_ptr = (*record).UserContext as *mut CallbackState;
-    if state_ptr.is_null() {
-        return;
-    }
-
-    let state = &*state_ptr;
 
     if state.filter_pid != 0 && event_pid != state.filter_pid {
         return;
@@ -285,7 +314,7 @@ unsafe extern "system" fn etw_record_callback(record: *mut EVENT_RECORD) {
     let opcode = header.EventDescriptor.Opcode;
     let operation = format!("{}Op{}", operation_prefix, opcode);
     let event_id = state.event_counter.fetch_add(1, Ordering::Relaxed);
-    let now = Local::now().format("%H:%M:%S.%3f").to_string();
+    let now = current_timestamp();
 
     let event = TraceEvent {
         id: event_id,
@@ -301,7 +330,7 @@ unsafe extern "system" fn etw_record_callback(record: *mut EVENT_RECORD) {
         details: format!("Opcode: {}, Kernel ETW Trace", opcode),
     };
 
-    let _ = state.event_tx.send(event);
+    let _ = state.event_tx.try_send(event);
 }
 
 fn guid_eq(a: &GUID, b: &GUID) -> bool {
@@ -325,7 +354,7 @@ mod tests {
     #[test]
     fn test_etw_consumer_lifecycle() {
         let consumer = EtwConsumer::new(0);
-        let (tx, _rx) = crossbeam_channel::unbounded();
+        let (tx, _rx) = std::sync::mpsc::sync_channel(64);
         consumer.start(tx);
         consumer.stop();
         assert!(!consumer.running.load(Ordering::Relaxed));

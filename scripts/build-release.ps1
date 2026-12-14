@@ -61,22 +61,35 @@ $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
 
 if ($UpdateManifests) {
     Write-Host "--> Synchronizing packaging manifests with SHA-256 hash..." -ForegroundColor White
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $scoopPath = Join-Path $Root "packaging\scoop\wstrace.json"
     if (Test-Path $scoopPath) {
         $scoopJson = Get-Content $scoopPath -Raw | ConvertFrom-Json
         $scoopJson.version = $version
         $scoopJson.architecture.'64bit'.hash = $hash
         $scoopJson.architecture.'64bit'.url = "https://github.com/gilnett/wstrace/releases/download/v$version/wstrace-v$version-windows-x86_64.zip"
-        $scoopJson | ConvertTo-Json -Depth 5 | Set-Content $scoopPath -Encoding utf8
+        [System.IO.File]::WriteAllText($scoopPath, (($scoopJson | ConvertTo-Json -Depth 5) + "`n"), $utf8NoBom)
     }
 
-    $wingetPath = Join-Path $Root "packaging\winget\wstrace.yaml"
-    if (Test-Path $wingetPath) {
-        $wingetRaw = Get-Content $wingetPath -Raw
-        $wingetRaw = $wingetRaw -replace '(?m)^PackageVersion:\s*\S+', "PackageVersion: $version"
-        $wingetRaw = $wingetRaw -replace '(?m)^(\s*InstallerSha256:\s*)\S+', "`${1}$hash"
-        $wingetRaw = $wingetRaw -replace '(?m)^(\s*InstallerUrl:\s*)\S+', "`${1}https://github.com/gilnett/wstrace/releases/download/v$version/wstrace-v$version-windows-x86_64.zip"
-        Set-Content -Path $wingetPath -Value $wingetRaw -Encoding utf8
+    $wingetDir = Join-Path $Root "packaging\winget"
+    if (Test-Path $wingetDir) {
+        $wingetFiles = Get-ChildItem -Path $wingetDir -Filter "*.yaml" -File
+        foreach ($wf in $wingetFiles) {
+            $wingetRaw = Get-Content $wf.FullName -Raw
+            $wingetRaw = $wingetRaw -replace '(?m)^PackageVersion:\s*\S+', "PackageVersion: $version"
+            if ($wingetRaw -match '(?m)^ManifestType:\s*installer\b') {
+                $x64Pattern = '(?s)(- Architecture:\s*x64\b.*?)(?=\r?\n\s*- Architecture:|\z)'
+                $url64 = "https://github.com/gilnett/wstrace/releases/download/v$version/wstrace-v$version-windows-x86_64.zip"
+                $wingetRaw = [regex]::Replace($wingetRaw, $x64Pattern, [System.Text.RegularExpressions.MatchEvaluator] {
+                    param($m)
+                    $block = $m.Groups[1].Value
+                    $block = $block -replace '(?m)^(\s*InstallerUrl:\s*)\S+', "`${1}$url64"
+                    $block = $block -replace '(?m)^(\s*InstallerSha256:\s*)\S+', "`${1}$hash"
+                    return $block
+                })
+            }
+            [System.IO.File]::WriteAllText($wf.FullName, $wingetRaw, $utf8NoBom)
+        }
     }
 }
 

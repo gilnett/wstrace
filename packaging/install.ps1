@@ -16,15 +16,20 @@ $ErrorActionPreference = "Stop"
 
 Write-Host "[INFO] Starting wstrace installation..." -ForegroundColor Cyan
 
-$candidates = @(
-    $SourceExe,
-    "$PSScriptRoot\..\target\release\wstrace.exe",
-    "$PSScriptRoot\target\release\wstrace.exe",
-    ".\target\release\wstrace.exe",
-    "$HOME\.cargo\bin\wstrace.exe",
-    "$PSScriptRoot\..\target\debug\wstrace.exe",
-    ".\target\debug\wstrace.exe"
-)
+$candidates = @()
+if ($SourceExe) {
+    $candidates += $SourceExe
+} elseif ($PSScriptRoot) {
+    # Only probe sibling local build outputs when executed from a local clone on disk.
+    # Zero-clone invocations (irm ... | iex) have an empty $PSScriptRoot and must never
+    # search drive-root (\target\...) or untrusted CWD-relative paths.
+    $candidates += @(
+        (Join-Path $PSScriptRoot "..\target\release\wstrace.exe"),
+        (Join-Path $PSScriptRoot "target\release\wstrace.exe"),
+        (Join-Path $PSScriptRoot "..\target\debug\wstrace.exe"),
+        (Join-Path $PSScriptRoot "target\debug\wstrace.exe")
+    )
+}
 
 $found = $null
 foreach ($c in $candidates) {

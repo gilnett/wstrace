@@ -54,6 +54,39 @@ impl App {
         }
     }
 
+    pub fn with_category(mut self, category: Option<EventCategory>) -> Self {
+        self.filter_category = category;
+        self
+    }
+
+    pub fn matches_filters(&self, ev: &TraceEvent) -> bool {
+        if self.filter_failures_only && !ev.is_failure {
+            return false;
+        }
+        if let Some(cat) = self.filter_category {
+            if ev.category != cat {
+                return false;
+            }
+        }
+        if let Some(inc) = &self.include_pattern {
+            let inc_lower = inc.to_lowercase();
+            if !ev.target.to_lowercase().contains(&inc_lower)
+                && !ev.operation.to_lowercase().contains(&inc_lower)
+            {
+                return false;
+            }
+        }
+        if let Some(exc) = &self.exclude_pattern {
+            let exc_lower = exc.to_lowercase();
+            if ev.target.to_lowercase().contains(&exc_lower)
+                || ev.operation.to_lowercase().contains(&exc_lower)
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     pub fn push_event(&mut self, event: TraceEvent) {
         if event.operation == "ProcessHandOff" {
             self.target_pid = event.pid;

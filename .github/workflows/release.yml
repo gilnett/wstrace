@@ -43,7 +43,8 @@ jobs:
             $tag = $env:REF_NAME
           }
           if ($tag -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$') {
-            throw "Invalid release tag format: '$tag'"
+            Write-Error "Invalid release tag format: '$tag'. Tags must follow SemVer (e.g., v0.3.0)."
+            exit 1
           }
           if ($tag -notmatch '^v') { $tag = "v$tag" }
           Write-Host "Detected tag: $tag"

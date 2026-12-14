@@ -61,13 +61,14 @@ $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
 
 if ($UpdateManifests) {
     Write-Host "--> Synchronizing packaging manifests with SHA-256 hash..." -ForegroundColor White
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $scoopPath = Join-Path $Root "packaging\scoop\wstrace.json"
     if (Test-Path $scoopPath) {
         $scoopJson = Get-Content $scoopPath -Raw | ConvertFrom-Json
         $scoopJson.version = $version
         $scoopJson.architecture.'64bit'.hash = $hash
         $scoopJson.architecture.'64bit'.url = "https://github.com/gilnett/wstrace/releases/download/v$version/wstrace-v$version-windows-x86_64.zip"
-        $scoopJson | ConvertTo-Json -Depth 5 | Set-Content $scoopPath -Encoding utf8
+        [System.IO.File]::WriteAllText($scoopPath, (($scoopJson | ConvertTo-Json -Depth 5) + "`n"), $utf8NoBom)
     }
 
     $wingetDir = Join-Path $Root "packaging\winget"
@@ -80,7 +81,7 @@ if ($UpdateManifests) {
                 $wingetRaw = $wingetRaw -replace '(?m)^(\s*InstallerSha256:\s*)\S+', "`${1}$hash"
                 $wingetRaw = $wingetRaw -replace '(?m)^(\s*InstallerUrl:\s*)\S+', "`${1}https://github.com/gilnett/wstrace/releases/download/v$version/wstrace-v$version-windows-x86_64.zip"
             }
-            Set-Content -Path $wf.FullName -Value $wingetRaw -NoNewline -Encoding utf8
+            [System.IO.File]::WriteAllText($wf.FullName, $wingetRaw, $utf8NoBom)
         }
     }
 }

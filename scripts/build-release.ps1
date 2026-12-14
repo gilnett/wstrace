@@ -78,8 +78,15 @@ if ($UpdateManifests) {
             $wingetRaw = Get-Content $wf.FullName -Raw
             $wingetRaw = $wingetRaw -replace '(?m)^PackageVersion:\s*\S+', "PackageVersion: $version"
             if ($wingetRaw -match '(?m)^ManifestType:\s*installer\b') {
-                $wingetRaw = $wingetRaw -replace '(?m)^(\s*InstallerSha256:\s*)\S+', "`${1}$hash"
-                $wingetRaw = $wingetRaw -replace '(?m)^(\s*InstallerUrl:\s*)\S+', "`${1}https://github.com/gilnett/wstrace/releases/download/v$version/wstrace-v$version-windows-x86_64.zip"
+                $x64Pattern = '(?s)(- Architecture:\s*x64\b.*?)(?=\r?\n\s*- Architecture:|\z)'
+                $url64 = "https://github.com/gilnett/wstrace/releases/download/v$version/wstrace-v$version-windows-x86_64.zip"
+                $wingetRaw = [regex]::Replace($wingetRaw, $x64Pattern, [System.Text.RegularExpressions.MatchEvaluator] {
+                    param($m)
+                    $block = $m.Groups[1].Value
+                    $block = $block -replace '(?m)^(\s*InstallerUrl:\s*)\S+', "`${1}$url64"
+                    $block = $block -replace '(?m)^(\s*InstallerSha256:\s*)\S+', "`${1}$hash"
+                    return $block
+                })
             }
             [System.IO.File]::WriteAllText($wf.FullName, $wingetRaw, $utf8NoBom)
         }

@@ -250,6 +250,21 @@ fn run_in_conpty(args: &[&str], keystrokes: &[(&[u8], u64)], timeout_ms: u32) ->
         });
 
         let mut writer = std::fs::File::from_raw_handle(in_write);
+        if !keystrokes.is_empty() {
+            // Wait deterministically until the TUI renders its first frame (up to 3s)
+            // so slow CI runners never drop the first shortcut keystroke.
+            let ready_deadline = std::time::Instant::now() + Duration::from_secs(3);
+            while std::time::Instant::now() < ready_deadline {
+                let ready = captured
+                    .lock()
+                    .map(|g| strip_ansi(&String::from_utf8_lossy(&g)).contains("Event Stream"))
+                    .unwrap_or(false);
+                if ready {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
         for (keys, delay_ms) in keystrokes {
             thread::sleep(Duration::from_millis(*delay_ms));
             let _ = writer.write_all(keys);
@@ -280,7 +295,7 @@ fn run_in_conpty(args: &[&str], keystrokes: &[(&[u8], u64)], timeout_ms: u32) ->
 #[test]
 fn test_tui_conpty_renders_panes_and_handles_all_shortcuts() {
     let keystrokes: &[(&[u8], u64)] = &[
-        (b"\t", 600),   // Tab -> [CAT: FILE]
+        (b"\t", 200),   // Tab -> [CAT: FILE]
         (b"f", 200),    // f -> [FAILURES ONLY]
         (b" ", 200),    // Space -> [PAUSED]
         (b" ", 200),    // Space -> [LIVE]

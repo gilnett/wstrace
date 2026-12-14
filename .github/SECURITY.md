@@ -46,6 +46,6 @@ If you discover a security vulnerability or sensitive flaw within `wstrace`:
 
 ## Core Security Tenets of `wstrace`
 
-- **Privacy by Design (Air-Gapped)**: `wstrace` never initiates telemetry, tracking, or outbound network calls. Traces remain exclusively on the user's local machine.
+- **Privacy by Design (Air-Gapped)**: `wstrace` never initiates telemetry, tracking, or outbound network calls. Traces stay in memory unless the user explicitly exports them to a local file or the clipboard. See the [Privacy Policy](../PRIVACY.md).
 - **Memory Safety**: Built 100% in Rust with `#![deny(unsafe_op_in_unsafe_fn)]` and strict boundary validation when interacting with Win32 APIs and kernel buffers.
 - **Least Privilege**: Non-kernel userland probing operates under standard user privileges without demanding administrator rights unless ETW kernel providers are explicitly enabled.

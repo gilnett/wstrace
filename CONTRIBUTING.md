@@ -32,7 +32,7 @@ By submitting a Pull Request, patch, issue code, or any other content to this re
 
 Contributions must strictly preserve our **Privacy by Design** architecture:
 - **Zero Telemetry / Air-Gapped by Design:** `wstrace` does not collect, transmit, or phone home any data over the network. No outbound network requests are permitted.
-- **Local Data Isolation:** All telemetry and trace logs remain strictly on the user's local machine.
+- **Local Data Isolation:** Trace data stays in memory by default and is persisted only through explicit, user-requested exports (file or clipboard). Contributions must keep this behavior and update [PRIVACY.md](PRIVACY.md) when data handling changes.
 - **Sensitive Data Handling (PII):** Do not log raw personal identifiable information (PII) beyond what is strictly necessary for system diagnostics.
 
 ---

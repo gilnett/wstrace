@@ -70,13 +70,18 @@ if ($UpdateManifests) {
         $scoopJson | ConvertTo-Json -Depth 5 | Set-Content $scoopPath -Encoding utf8
     }
 
-    $wingetPath = Join-Path $Root "packaging\winget\wstrace.yaml"
-    if (Test-Path $wingetPath) {
-        $wingetRaw = Get-Content $wingetPath -Raw
-        $wingetRaw = $wingetRaw -replace '(?m)^PackageVersion:\s*\S+', "PackageVersion: $version"
-        $wingetRaw = $wingetRaw -replace '(?m)^(\s*InstallerSha256:\s*)\S+', "`${1}$hash"
-        $wingetRaw = $wingetRaw -replace '(?m)^(\s*InstallerUrl:\s*)\S+', "`${1}https://github.com/gilnett/wstrace/releases/download/v$version/wstrace-v$version-windows-x86_64.zip"
-        Set-Content -Path $wingetPath -Value $wingetRaw -Encoding utf8
+    $wingetDir = Join-Path $Root "packaging\winget"
+    if (Test-Path $wingetDir) {
+        $wingetFiles = Get-ChildItem -Path $wingetDir -Filter "*.yaml" -File
+        foreach ($wf in $wingetFiles) {
+            $wingetRaw = Get-Content $wf.FullName -Raw
+            $wingetRaw = $wingetRaw -replace '(?m)^PackageVersion:\s*\S+', "PackageVersion: $version"
+            if ($wingetRaw -match '(?m)^ManifestType:\s*installer\b') {
+                $wingetRaw = $wingetRaw -replace '(?m)^(\s*InstallerSha256:\s*)\S+', "`${1}$hash"
+                $wingetRaw = $wingetRaw -replace '(?m)^(\s*InstallerUrl:\s*)\S+', "`${1}https://github.com/gilnett/wstrace/releases/download/v$version/wstrace-v$version-windows-x86_64.zip"
+            }
+            Set-Content -Path $wf.FullName -Value $wingetRaw -NoNewline -Encoding utf8
+        }
     }
 }
 

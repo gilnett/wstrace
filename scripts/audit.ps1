@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     wstrace Local Quality, Security, Packaging, and Hardening Audit Suite.
 .DESCRIPTION
@@ -29,7 +29,8 @@ param(
     [switch]$RunLeakBench = $false,
     [switch]$RunMiri = $false,
     [switch]$RunCoverage = $false,
-    [switch]$FailFast = $false
+    [switch]$FailFast = $false,
+    [switch]$CheckUrls = $false
 )
 
 $ErrorActionPreference = "Continue"
@@ -181,7 +182,7 @@ if ($null -eq $cargoAuditCmd) {
     Write-Host "       Tip: Run 'cargo install cargo-audit' to enable local CVE scanning." -ForegroundColor Gray
 } else {
     try {
-        $auditOut = & cargo audit 2>&1
+        $auditOut = & cargo audit --deny warnings 2>&1
         if ($LASTEXITCODE -eq 0) {
             Report-Success "Zero known vulnerabilities (RustSec database checked)."
         } else {
@@ -348,82 +349,171 @@ if ($cargoContent -match '(?m)^version\s*=\s*"([^"]+)"') {
     Report-Failure "Could not extract version from Cargo.toml"
 }
 
-# Validate Scoop JSON
-$scoopPath = Join-Path $Root "packaging\scoop\wstrace.json"
+# Validate Scoop JSON (auto-skip if project has no Scoop packaging)
+$scoopDir = Join-Path $Root "packaging\scoop"
 $scoopHash = $null
-if (Test-Path $scoopPath) {
-    try {
-        $scoopJson = Get-Content $scoopPath -Raw | ConvertFrom-Json
-        if (-not $scoopJson.version) {
-            Report-Failure "Scoop manifest missing 'version' field."
-        } elseif ($cargoVersion -and ($scoopJson.version -ne $cargoVersion)) {
-            Report-Failure "Scoop version ($($scoopJson.version)) does not match Cargo.toml ($cargoVersion)."
-        } else {
-            Report-Success "Scoop manifest valid (version: $($scoopJson.version))."
-        }
-        $scoopHash = $scoopJson.architecture.'64bit'.hash
-        if ($scoopHash -match '^[a-fA-F0-9]{64}$') {
-            Report-Success "Scoop SHA-256 checksum format valid ($($scoopHash.Substring(0, 8))...)."
-        } else {
-            Report-Failure "Scoop SHA-256 checksum is invalid or missing: '$scoopHash'"
-        }
-    } catch {
-        Report-Failure "Scoop manifest is not valid JSON: $_"
-    }
-} else {
-    Report-Failure "Scoop manifest not found at $scoopPath"
-}
-
-# Validate Winget YAML
-$wingetPath = Join-Path $Root "packaging\winget\wstrace.yaml"
-if (Test-Path $wingetPath) {
-    $wingetContent = Get-Content $wingetPath -Raw
-    $wingetVerMatch = [regex]::Match($wingetContent, '(?m)^PackageVersion:\s*(\S+)')
-    $wingetLocaleMatch = [regex]::Match($wingetContent, '(?m)^PackageLocale:\s*(\S+)')
-    $wingetShaMatch = [regex]::Match($wingetContent, '(?m)^\s*InstallerSha256:\s*([a-fA-F0-9]{64})')
-    
-    if (-not $wingetVerMatch.Success) {
-        Report-Failure "Winget manifest missing 'PackageVersion'."
-    } elseif ($cargoVersion -and ($wingetVerMatch.Groups[1].Value -ne $cargoVersion)) {
-        Report-Failure "Winget PackageVersion ($($wingetVerMatch.Groups[1].Value)) does not match Cargo.toml ($cargoVersion)."
+if (Test-Path $scoopDir) {
+    $scoopFiles = Get-ChildItem -Path $scoopDir -Filter "*.json" -File
+    if (-not $scoopFiles -or $scoopFiles.Count -eq 0) {
+        Report-Failure "packaging/scoop directory exists but contains no .json manifest."
     } else {
-        Report-Success "Winget manifest version synchronized ($($wingetVerMatch.Groups[1].Value))."
-    }
-
-    if (-not $wingetLocaleMatch.Success) {
-        Report-Failure "Winget manifest missing mandatory 'PackageLocale'."
-    } else {
-        Report-Success "Winget mandatory PackageLocale present ($($wingetLocaleMatch.Groups[1].Value))."
-    }
-
-    if ($wingetShaMatch.Success) {
-        $wingetHash = $wingetShaMatch.Groups[1].Value
-        Report-Success "Winget InstallerSha256 format valid ($($wingetHash.Substring(0, 8))...)."
-        if ($scoopHash -and ($scoopHash.ToLower() -ne $wingetHash.ToLower())) {
-            Report-Failure "Scoop hash ($scoopHash) does not match Winget hash ($wingetHash)."
-        } else {
-            Report-Success "Scoop and Winget SHA-256 checksums are synchronized."
-        }
-    } else {
-        Report-Failure "Winget manifest missing valid 64-char InstallerSha256."
-    }
-
-    # Run winget validate if winget CLI is present and accessible
-    $wingetCmd = Get-Command "winget" -ErrorAction SilentlyContinue
-    if ($wingetCmd) {
+        $scoopPath = $scoopFiles[0].FullName
         try {
-            $wingetVal = & winget validate --manifest $wingetPath 2>&1
-            if ($LASTEXITCODE -eq 0) {
-                Report-Success "winget validate passed with 0 errors."
+            $scoopJson = Get-Content $scoopPath -Raw | ConvertFrom-Json
+            if (-not $scoopJson.version) {
+                Report-Failure "Scoop manifest missing 'version' field."
+            } elseif ($cargoVersion -and ($scoopJson.version -ne $cargoVersion)) {
+                Report-Failure "Scoop version ($($scoopJson.version)) does not match Cargo.toml ($cargoVersion)."
             } else {
-                Report-Failure "winget validate failed:`n$wingetVal"
+                Report-Success "Scoop manifest valid (version: $($scoopJson.version))."
+            }
+            $scoopHash = $scoopJson.architecture.'64bit'.hash
+            if ($scoopHash -match '^[a-fA-F0-9]{64}$') {
+                Report-Success "Scoop SHA-256 checksum format valid ($($scoopHash.Substring(0, 8))...)."
+            } else {
+                Report-Failure "Scoop SHA-256 checksum is invalid or missing: '$scoopHash'"
             }
         } catch {
-            Report-Warn "winget CLI execution unavailable in this environment: $($_.Exception.Message)"
+            Report-Failure "Scoop manifest is not valid JSON: $_"
         }
     }
 } else {
-    Report-Failure "Winget manifest not found at $wingetPath"
+    Write-Host " [SKIP] No packaging/scoop directory (project not distributed via Scoop)." -ForegroundColor Gray
+}
+
+# Validate Winget multi-file manifests (auto-skip if project is not on Winget)
+$wingetDir = Join-Path $Root "packaging\winget"
+if (Test-Path $wingetDir) {
+    $minWingetSchema = [version]"1.28.0"
+    $wingetFiles = Get-ChildItem -Path $wingetDir -Filter "*.yaml" -File
+    if (-not $wingetFiles -or $wingetFiles.Count -eq 0) {
+        Report-Failure "packaging/winget directory exists but contains no .yaml manifests."
+    } else {
+        $foundTypes = @{}
+        $urlsToCheck = @()
+
+        foreach ($wf in $wingetFiles) {
+            $content = Get-Content $wf.FullName -Raw
+            $typeMatch = [regex]::Match($content, '(?m)^ManifestType:\s*(\S+)')
+            $verMatch = [regex]::Match($content, '(?m)^PackageVersion:\s*(\S+)')
+            $schemaVerMatch = [regex]::Match($content, '(?m)^ManifestVersion:\s*(\S+)')
+            $headerMatch = [regex]::Match($content, '(?m)^#\s*yaml-language-server:\s*\$schema=(\S+)')
+
+            if (-not $typeMatch.Success) {
+                Report-Failure "Winget manifest '$($wf.Name)' missing 'ManifestType'."
+                continue
+            }
+
+            $mType = $typeMatch.Groups[1].Value
+            if ($mType -eq "singleton") {
+                Report-Failure "Winget manifest '$($wf.Name)' uses forbidden 'singleton' type (microsoft/winget-pkgs requires multi-file manifests)."
+                continue
+            }
+
+            $foundTypes[$mType] = $wf.FullName
+
+            if (-not $verMatch.Success) {
+                Report-Failure "Winget manifest '$($wf.Name)' missing 'PackageVersion'."
+            } elseif ($cargoVersion -and ($verMatch.Groups[1].Value -ne $cargoVersion)) {
+                Report-Failure "Winget '$($wf.Name)' PackageVersion ($($verMatch.Groups[1].Value)) does not match Cargo.toml ($cargoVersion)."
+            }
+
+            if (-not $schemaVerMatch.Success) {
+                Report-Failure "Winget manifest '$($wf.Name)' missing 'ManifestVersion'."
+            } else {
+                $schemaVerStr = $schemaVerMatch.Groups[1].Value
+                try {
+                    if ([version]$schemaVerStr -lt $minWingetSchema) {
+                        Report-Failure "Winget '$($wf.Name)' ManifestVersion ($schemaVerStr) is below required minimum ($minWingetSchema)."
+                    }
+                } catch {
+                    Report-Failure "Winget '$($wf.Name)' has invalid ManifestVersion '$schemaVerStr'."
+                }
+
+                $expectedSchemaUrl = "https://aka.ms/winget-manifest.$mType.$schemaVerStr.schema.json"
+                if (-not $headerMatch.Success) {
+                    Report-Failure "Winget '$($wf.Name)' missing yaml-language-server schema header."
+                } elseif ($headerMatch.Groups[1].Value -ne $expectedSchemaUrl) {
+                    Report-Failure "Winget '$($wf.Name)' schema header ($($headerMatch.Groups[1].Value)) does not match '$expectedSchemaUrl'."
+                }
+            }
+
+            if ($mType -eq "installer") {
+                $wingetShaMatch = [regex]::Match($content, '(?m)^\s*InstallerSha256:\s*([a-fA-F0-9]{64})')
+                if ($wingetShaMatch.Success) {
+                    $wingetHash = $wingetShaMatch.Groups[1].Value
+                    Report-Success "Winget InstallerSha256 format valid ($($wingetHash.Substring(0, 8))...)."
+                    if ($scoopHash -and ($scoopHash.ToLower() -ne $wingetHash.ToLower())) {
+                        Report-Failure "Scoop hash ($scoopHash) does not match Winget hash ($wingetHash)."
+                    } elseif ($scoopHash) {
+                        Report-Success "Scoop and Winget SHA-256 checksums are synchronized."
+                    }
+                } else {
+                    Report-Failure "Winget installer manifest '$($wf.Name)' missing valid 64-char InstallerSha256."
+                }
+            }
+
+            if ($mType -eq "defaultLocale") {
+                foreach ($field in @("PublisherUrl", "PackageUrl", "LicenseUrl", "PrivacyUrl")) {
+                    $fieldMatch = [regex]::Match($content, "(?m)^${field}:\s*(https://\S+)")
+                    if (-not $fieldMatch.Success) {
+                        Report-Failure "Winget defaultLocale '$($wf.Name)' missing required HTTPS field '$field' (Policy 1.5.1 / repo rules)."
+                    } else {
+                        $urlsToCheck += [PSCustomObject]@{ Field = $field; Url = $fieldMatch.Groups[1].Value }
+                    }
+                }
+                if (-not (Test-Path (Join-Path $Root "PRIVACY.md"))) {
+                    Report-Failure "Local PRIVACY.md not found at repository root (required for Winget Policy 1.5.1)."
+                }
+                if (-not (Test-Path (Join-Path $Root "LICENSE"))) {
+                    Report-Failure "Local LICENSE not found at repository root."
+                }
+            }
+        }
+
+        $requiredTypes = @("version", "installer", "defaultLocale")
+        $missingTypes = $requiredTypes | Where-Object { -not $foundTypes.ContainsKey($_) }
+        if ($missingTypes) {
+            Report-Failure "Winget multi-file manifest set incomplete; missing: $($missingTypes -join ', ')."
+        } else {
+            Report-Success "Winget multi-file manifest set complete (version, installer, defaultLocale; schema >= $minWingetSchema)."
+        }
+
+        # Run winget validate if winget CLI is present and accessible
+        $wingetCmd = Get-Command "winget" -ErrorAction SilentlyContinue
+        if ($wingetCmd) {
+            try {
+                $wingetVal = & winget validate --manifest $wingetDir 2>&1
+                if ($LASTEXITCODE -eq 0) {
+                    Report-Success "winget validate passed with 0 errors."
+                } else {
+                    Report-Failure "winget validate failed:`n$wingetVal"
+                }
+            } catch {
+                Report-Warn "winget CLI execution unavailable in this environment: $($_.Exception.Message)"
+            }
+        } else {
+            Report-Warn "winget CLI not found in PATH; skipping 'winget validate --manifest'."
+        }
+
+        # Optional live URL check (-CheckUrls)
+        if ($CheckUrls -and $urlsToCheck.Count -gt 0) {
+            foreach ($entry in $urlsToCheck) {
+                try {
+                    $resp = Invoke-WebRequest -UseBasicParsing -Method Head -Uri $entry.Url -TimeoutSec 10
+                    if ($resp.StatusCode -eq 200) {
+                        Report-Success "Winget $($entry.Field) reachable (HTTP 200)."
+                    } else {
+                        Report-Failure "Winget $($entry.Field) returned HTTP $($resp.StatusCode): $($entry.Url)"
+                    }
+                } catch {
+                    Report-Failure "Winget $($entry.Field) unreachable ($($entry.Url)): $_"
+                }
+            }
+        }
+    }
+} else {
+    Write-Host " [SKIP] No packaging/winget directory (project not distributed via Winget)." -ForegroundColor Gray
 }
 
 # ----------------------------------------------------

@@ -55,7 +55,7 @@ jobs:
       - name: Build Release Binary
         run: cargo build --release --target ${{ matrix.target }}
       - name: Upload Artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: wstrace-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/wstrace.exe

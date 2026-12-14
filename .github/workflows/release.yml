@@ -74,7 +74,7 @@ jobs:
           Write-Host "Archive created: $zipName with SHA256: $hash"
 
       - name: Upload Packaging Artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.arch_name }}
           path: dist-${{ matrix.arch_name }}/*
@@ -173,14 +173,18 @@ jobs:
               json.dump(d, f, indent=2)
               f.write('\n')
 
-          # 2. Update Winget manifest
-          winget_path = 'packaging/winget/wstrace.yaml'
-          if not os.path.exists(winget_path):
-              sys.exit(f'Error: Winget manifest not found at {winget_path}')
+          # 2. Update Winget multi-file manifests
+          winget_dir = 'packaging/winget'
+          if not os.path.isdir(winget_dir):
+              sys.exit(f'Error: Winget manifest directory not found at {winget_dir}')
 
-          with open(winget_path, 'r', encoding='utf-8') as f:
-              content = f.read()
-          content = re.sub(r'(?m)^PackageVersion:\s*\S+', f'PackageVersion: {version}', content)
+          winget_files = sorted(
+              os.path.join(winget_dir, f)
+              for f in os.listdir(winget_dir)
+              if f.endswith('.yaml')
+          )
+          if not winget_files:
+              sys.exit(f'Error: No Winget YAML manifests found in {winget_dir}')
 
           def update_winget_arch(text, arch, url, sha):
               pattern = rf'(- Architecture:\s*{arch}\b[\s\S]*?)(?=\n\s*- Architecture:|\Z)'
@@ -192,17 +196,21 @@ jobs:
               return re.sub(pattern, repl, text)
 
           url_x64 = f'https://github.com/gilnett/wstrace/releases/download/{tag}/wstrace-{tag}-windows-x86_64.zip'
-          content = update_winget_arch(content, 'x64', url_x64, hash_x64)
+          url_arm64 = f'https://github.com/gilnett/wstrace/releases/download/{tag}/wstrace-{tag}-windows-aarch64.zip'
 
-          if hash_arm64:
-              url_arm64 = f'https://github.com/gilnett/wstrace/releases/download/{tag}/wstrace-{tag}-windows-aarch64.zip'
-              content = update_winget_arch(content, 'arm64', url_arm64, hash_arm64)
-
-          with open(winget_path, 'w', encoding='utf-8') as f:
-              f.write(content)
+          for wf in winget_files:
+              with open(wf, 'r', encoding='utf-8') as f:
+                  content = f.read()
+              content = re.sub(r'(?m)^PackageVersion:\s*\S+', f'PackageVersion: {version}', content)
+              if re.search(r'(?m)^ManifestType:\s*installer\b', content):
+                  content = update_winget_arch(content, 'x64', url_x64, hash_x64)
+                  if hash_arm64:
+                      content = update_winget_arch(content, 'arm64', url_arm64, hash_arm64)
+              with open(wf, 'w', encoding='utf-8') as f:
+                  f.write(content)
           "
           
-          git add packaging/scoop/wstrace.json packaging/winget/wstrace.yaml
+          git add packaging/scoop/wstrace.json packaging/winget/*.yaml
           
           if ! git diff --cached --quiet; then
             git commit -m "chore(packaging): sync release sha256 checksums for $TAG [skip ci]"

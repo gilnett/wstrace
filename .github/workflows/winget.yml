@@ -3,6 +3,12 @@ name: Publish to Winget
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to publish (e.g. v0.3.0)'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -16,4 +22,6 @@ jobs:
         uses: vedantmgoyal2009/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
         with:
           identifier: gilnett.wstrace
+          installers-regex: 'windows-x86_64\.zip$'
+          release-tag: ${{ inputs.release_tag || github.event.release.tag_name }}
           token: ${{ secrets.WINGET_TOKEN }}

@@ -16,6 +16,6 @@ Installers:
   - RelativeFilePath: wstrace.exe
     PortableCommandAlias: wstrace
   InstallerUrl: https://github.com/gilnett/wstrace/releases/download/v0.3.0/wstrace-v0.3.0-windows-x86_64.zip
-  InstallerSha256: b509f452626a58e71402eb84f31ee0b52223a15e7c9fbec58f6823ef1e1d1f20
+  InstallerSha256: 933494cbb9b42792e74fbe03630573c40d5751deca5190cc8ff0cf9f7a62eda3
 ManifestType: installer
 ManifestVersion: 1.28.0

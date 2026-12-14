@@ -37,12 +37,18 @@ Elevation is an **accelerator, not a gate**:
 
 ## Installation
 
-### 1. PowerShell One-Liner (Zero-Clone)
+### 1. Windows Package Manager (Winget)
 
-Run in PowerShell to automatically install the latest release to `$HOME\.local\bin` and add it to your User `PATH`:
+Install via the official Winget package ID:
 
 ```powershell
-irm https://raw.githubusercontent.com/gilnett/wstrace/main/packaging/install.ps1 | iex
+winget install gilnett.wstrace
+```
+
+Or using the short moniker:
+
+```powershell
+winget install wstrace
 ```
 
 ### 2. Scoop Package Manager
@@ -60,11 +66,19 @@ Or install directly via URL:
 scoop install https://raw.githubusercontent.com/gilnett/wstrace/main/packaging/scoop/wstrace.json
 ```
 
-### 3. Standalone Binary (GitHub Releases)
+### 3. PowerShell One-Liner (Zero-Clone)
+
+Run in PowerShell to automatically install the latest release to `$HOME\.local\bin` and add it to your User `PATH`:
+
+```powershell
+irm https://raw.githubusercontent.com/gilnett/wstrace/main/packaging/install.ps1 | iex
+```
+
+### 4. Standalone Binary (GitHub Releases)
 
 Download precompiled standalone binaries from [GitHub Releases](https://github.com/gilnett/wstrace/releases).
 
-### 4. Cargo (From Source)
+### 5. Cargo (From Source)
 
 Install directly from GitHub:
 
@@ -79,26 +93,6 @@ cargo build --release
 ```
 
 The resulting binary is located at `target\release\wstrace.exe`.
-
-### 4. Package Managers (Winget & Scoop)
-
-> [!NOTE]
-> Winget and Scoop manifests are synchronized automatically with published GitHub Releases.
-
-#### Windows Package Manager (Winget)
-
-> [!NOTE]
-> The official package submission is currently undergoing review and verification on [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs/pull/451727). Once approved and merged by community moderators, it will be installable directly via:
-
-```powershell
-winget install gilnett.wstrace
-```
-
-#### Scoop
-
-```powershell
-scoop install .\packaging\scoop\wstrace.json
-```
 
 ---
 

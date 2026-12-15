@@ -18,6 +18,34 @@ jobs:
     name: Publish to Microsoft Winget
     runs-on: windows-latest
     steps:
+      - name: Pre-flight Release & Asset Verification
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$') {
+            Write-Error "Invalid release tag format: '$env:RELEASE_TAG' (expected SemVer vX.Y.Z)."
+            exit 1
+          }
+          $releaseJson = gh release view $env:RELEASE_TAG --repo "${{ github.repository }}" --json isDraft,assets
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Release '$env:RELEASE_TAG' not found on ${{ github.repository }}."
+            exit 1
+          }
+          $release = $releaseJson | ConvertFrom-Json
+          if ($release.isDraft) {
+            Write-Error "Release '$env:RELEASE_TAG' is still a draft. Publish it before submitting to Winget."
+            exit 1
+          }
+          $expectedAsset = "wstrace-$env:RELEASE_TAG-windows-x86_64.zip"
+          $found = $release.assets | Where-Object { $_.name -eq $expectedAsset }
+          if (-not $found) {
+            Write-Error "Required asset '$expectedAsset' is missing from release '$env:RELEASE_TAG'."
+            exit 1
+          }
+          Write-Host "Pre-flight verified: '$env:RELEASE_TAG' is published and contains '$expectedAsset'."
+
       - name: Submit to Windows Package Manager
         uses: vedantmgoyal2009/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
         with:

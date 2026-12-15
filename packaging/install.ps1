@@ -54,16 +54,43 @@ if (-not $found) {
         Write-Host "       Querying GitHub releases for $repo..." -ForegroundColor Gray
         $release = Invoke-RestMethod -Uri $releasesApiUrl -Headers @{ "User-Agent" = "wstrace-installer" } -ErrorAction Stop
         
-        $asset = $release.assets | Where-Object { $_.name -like "*windows-x86_64.zip" } | Select-Object -First 1
+        $isArm64 = ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") -or ($env:PROCESSOR_ARCHITEW6432 -eq "ARM64")
+        $archName = if ($isArm64) { "aarch64" } else { "x86_64" }
+        $expectedFileName = "wstrace-$($release.tag_name)-windows-$archName.zip"
+
+        $asset = $release.assets | Where-Object { $_.name -eq $expectedFileName } | Select-Object -First 1
         if (-not $asset) {
-            $downloadUrl = "https://github.com/$repo/releases/latest/download/wstrace-$($release.tag_name)-windows-x86_64.zip"
+            $asset = $release.assets | Where-Object { $_.name -like "*windows-$archName.zip" } | Select-Object -First 1
+        }
+        if (-not $asset) {
+            $downloadUrl = "https://github.com/$repo/releases/latest/download/$expectedFileName"
+            $assetName = $expectedFileName
         } else {
             $downloadUrl = $asset.browser_download_url
+            $assetName = $asset.name
         }
 
-        Write-Host "       Downloading release artifact: $downloadUrl..." -ForegroundColor Gray
+        Write-Host "       Downloading release artifact ($archName): $downloadUrl..." -ForegroundColor Gray
         Invoke-WebRequest -Uri $downloadUrl -OutFile $zipPath -ErrorAction Stop
-        
+
+        # Verify SHA-256 checksum against published SHA256SUMS.txt
+        $checksumAsset = $release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
+        if (-not $checksumAsset) {
+            throw "Release $($release.tag_name) is missing SHA256SUMS.txt; refusing unverified installation."
+        }
+        $checksumPath = Join-Path $tempCleanupDir "SHA256SUMS.txt"
+        Invoke-WebRequest -Uri $checksumAsset.browser_download_url -OutFile $checksumPath -ErrorAction Stop
+        $checksumLine = Get-Content -Path $checksumPath | Where-Object { $_ -match ("\b" + [regex]::Escape($assetName) + "\s*$") } | Select-Object -First 1
+        if (-not $checksumLine) {
+            throw "SHA256SUMS.txt does not contain an entry for '$assetName'."
+        }
+        $expectedHash = ($checksumLine.Trim() -split '\s+')[0].ToLower()
+        $actualHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+        if ($actualHash -ne $expectedHash) {
+            throw "SHA-256 verification failed for '$assetName' (expected $expectedHash, got $actualHash)."
+        }
+        Write-Host "       SHA-256 verified ($($actualHash.Substring(0, 12))...)." -ForegroundColor Green
+
         $extractDir = Join-Path $tempCleanupDir "extracted"
         Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
         

@@ -100,7 +100,6 @@ fn test_winget_workflow_matches_release_asset_naming() {
 }
 
 #[test]
-#[ignore = "TDD: reproduces missing pre-flight verification in winget.yml (fixed in PR 1)"]
 fn test_winget_workflow_has_preflight_release_and_asset_check() {
     let winget_yml = read_repo_file(".github/workflows/winget.yml");
     assert!(
@@ -114,7 +113,6 @@ fn test_winget_workflow_has_preflight_release_and_asset_check() {
 }
 
 #[test]
-#[ignore = "TDD: reproduces missing SHA256SUMS.txt check and ARM64 support in install.ps1 (fixed in PR 1)"]
 fn test_installer_script_verifies_sha256sums_and_supports_arm64() {
     let install_ps1 = read_repo_file("packaging/install.ps1");
     assert!(
@@ -132,7 +130,6 @@ fn test_installer_script_verifies_sha256sums_and_supports_arm64() {
 }
 
 #[test]
-#[ignore = "TDD: reproduces ignored -Target parameter in build-release.ps1 (fixed in PR 1)"]
 fn test_build_release_script_forwards_target_argument() {
     let build_ps1 = read_repo_file("scripts/build-release.ps1");
     assert!(
@@ -147,7 +144,6 @@ fn test_build_release_script_forwards_target_argument() {
 }
 
 #[test]
-#[ignore = "TDD: reproduces missing winget.yml parity check and offline semver baseline in audit.ps1 (fixed in PR 1)"]
 fn test_audit_script_validates_winget_workflow_and_offline_semver() {
     let audit_ps1 = read_repo_file("scripts/audit.ps1");
     assert!(
@@ -161,7 +157,6 @@ fn test_audit_script_validates_winget_workflow_and_offline_semver() {
 }
 
 #[test]
-#[ignore = "TDD: reproduces missing release/coverage/audit patterns in .gitignore (fixed in PR 1)"]
 fn test_gitignore_covers_release_coverage_and_audit_artifacts() {
     let gitignore = read_repo_file(".gitignore");
     let lines: Vec<&str> = gitignore.lines().map(str::trim).collect();

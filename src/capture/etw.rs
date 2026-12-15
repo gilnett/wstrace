@@ -251,6 +251,10 @@ fn allocate_session_properties(session_name: &str) -> Vec<u64> {
     let mut buffer = vec![0u64; word_count];
     let props = buffer.as_mut_ptr() as *mut EVENT_TRACE_PROPERTIES;
 
+    // SAFETY: `buffer` is allocated as `Vec<u64>`, guaranteeing the 8-byte alignment
+    // required by `EVENT_TRACE_PROPERTIES`. `word_count * size_of::<u64>()` is at least
+    // `size_of::<EVENT_TRACE_PROPERTIES>() + name_bytes`, so writing the header fields
+    // stays strictly within the allocated buffer.
     unsafe {
         (*props).Wnode.BufferSize = (word_count * size_of::<u64>()) as u32;
         (*props).Wnode.Flags = WNODE_FLAG_TRACED_GUID;

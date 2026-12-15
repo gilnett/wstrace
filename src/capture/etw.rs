@@ -242,16 +242,21 @@ impl Drop for EtwConsumer {
     }
 }
 
-fn allocate_session_properties(session_name: &str) -> Vec<u8> {
+fn allocate_session_properties(session_name: &str) -> Vec<u64> {
     let props_size = size_of::<EVENT_TRACE_PROPERTIES>();
     let name_bytes = (session_name.len() + 1) * 2;
     let total_size = props_size + name_bytes;
+    let word_count = total_size.div_ceil(size_of::<u64>());
 
-    let mut buffer = vec![0u8; total_size];
+    let mut buffer = vec![0u64; word_count];
     let props = buffer.as_mut_ptr() as *mut EVENT_TRACE_PROPERTIES;
 
+    // SAFETY: `buffer` is allocated as `Vec<u64>`, guaranteeing the 8-byte alignment
+    // required by `EVENT_TRACE_PROPERTIES`. `word_count * size_of::<u64>()` is at least
+    // `size_of::<EVENT_TRACE_PROPERTIES>() + name_bytes`, so writing the header fields
+    // stays strictly within the allocated buffer.
     unsafe {
-        (*props).Wnode.BufferSize = total_size as u32;
+        (*props).Wnode.BufferSize = (word_count * size_of::<u64>()) as u32;
         (*props).Wnode.Flags = WNODE_FLAG_TRACED_GUID;
         (*props).Wnode.ClientContext = 1; // 1 = QPC clock resolution
         (*props).LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
@@ -369,7 +374,7 @@ mod tests {
     #[test]
     fn test_allocate_session_properties_buffer() {
         let buffer = allocate_session_properties("test-session\0");
-        assert!(buffer.len() > size_of::<EVENT_TRACE_PROPERTIES>());
+        assert!(buffer.len() * size_of::<u64>() > size_of::<EVENT_TRACE_PROPERTIES>());
         let props = buffer.as_ptr() as *const EVENT_TRACE_PROPERTIES;
         unsafe {
             assert_eq!((*props).LogFileMode, EVENT_TRACE_REAL_TIME_MODE);
@@ -387,7 +392,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "TDD: reproduces unaligned Vec<u8> allocation for EVENT_TRACE_PROPERTIES (fixed in PR 1)"]
     fn test_allocate_session_properties_has_required_struct_alignment() {
         let buffer = allocate_session_properties("align-check\0");
         // Verify the backing element type guarantees >= EVENT_TRACE_PROPERTIES alignment.

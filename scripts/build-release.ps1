@@ -26,13 +26,17 @@ if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') {
     throw "Could not determine version from Cargo.toml"
 }
 
-Write-Host "==> Packaging wstrace v$version for target $Target..." -ForegroundColor Cyan
+$archName = if ($Target -match 'aarch64') { "aarch64" } else { "x86_64" }
+$scoopArchKey = if ($archName -eq "aarch64") { "arm64" } else { "64bit" }
+$wingetArchKey = if ($archName -eq "aarch64") { "arm64" } else { "x64" }
+
+Write-Host "==> Packaging wstrace v$version for target $Target ($archName)..." -ForegroundColor Cyan
 
 # 2. Compile Release
 Write-Host "--> Compiling release binary..." -ForegroundColor White
-cargo build --release
+cargo build --release --target $Target
 
-$binPath = Join-Path $Root "target\release\wstrace.exe"
+$binPath = Join-Path $Root "target\$Target\release\wstrace.exe"
 if (-not (Test-Path $binPath)) {
     throw "Binary not found at $binPath"
 }
@@ -44,7 +48,7 @@ if (Test-Path $distDir) {
 }
 New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 
-$zipName = "wstrace-v$version-windows-x86_64.zip"
+$zipName = "wstrace-v$version-windows-$archName.zip"
 $zipPath = Join-Path $distDir $zipName
 $stagingDir = Join-Path $distDir "staging"
 New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
@@ -60,14 +64,15 @@ Remove-Item -Path $stagingDir -Recurse -Force
 $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
 
 if ($UpdateManifests) {
-    Write-Host "--> Synchronizing packaging manifests with SHA-256 hash..." -ForegroundColor White
+    Write-Host "--> Synchronizing packaging manifests with SHA-256 hash ($archName)..." -ForegroundColor White
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $releaseUrl = "https://github.com/gilnett/wstrace/releases/download/v$version/$zipName"
     $scoopPath = Join-Path $Root "packaging\scoop\wstrace.json"
     if (Test-Path $scoopPath) {
         $scoopJson = Get-Content $scoopPath -Raw | ConvertFrom-Json
         $scoopJson.version = $version
-        $scoopJson.architecture.'64bit'.hash = $hash
-        $scoopJson.architecture.'64bit'.url = "https://github.com/gilnett/wstrace/releases/download/v$version/wstrace-v$version-windows-x86_64.zip"
+        $scoopJson.architecture.$scoopArchKey.hash = $hash
+        $scoopJson.architecture.$scoopArchKey.url = $releaseUrl
         [System.IO.File]::WriteAllText($scoopPath, (($scoopJson | ConvertTo-Json -Depth 5) + "`n"), $utf8NoBom)
     }
 
@@ -78,12 +83,11 @@ if ($UpdateManifests) {
             $wingetRaw = Get-Content $wf.FullName -Raw
             $wingetRaw = $wingetRaw -replace '(?m)^PackageVersion:\s*\S+', "PackageVersion: $version"
             if ($wingetRaw -match '(?m)^ManifestType:\s*installer\b') {
-                $x64Pattern = '(?s)(- Architecture:\s*x64\b.*?)(?=\r?\n\s*- Architecture:|\z)'
-                $url64 = "https://github.com/gilnett/wstrace/releases/download/v$version/wstrace-v$version-windows-x86_64.zip"
-                $wingetRaw = [regex]::Replace($wingetRaw, $x64Pattern, [System.Text.RegularExpressions.MatchEvaluator] {
+                $archPattern = "(?s)(- Architecture:\s*$wingetArchKey\b.*?)(?=\r?\n\s*- Architecture:|\z)"
+                $wingetRaw = [regex]::Replace($wingetRaw, $archPattern, [System.Text.RegularExpressions.MatchEvaluator] {
                     param($m)
                     $block = $m.Groups[1].Value
-                    $block = $block -replace '(?m)^(\s*InstallerUrl:\s*)\S+', "`${1}$url64"
+                    $block = $block -replace '(?m)^(\s*InstallerUrl:\s*)\S+', "`${1}$releaseUrl"
                     $block = $block -replace '(?m)^(\s*InstallerSha256:\s*)\S+', "`${1}$hash"
                     return $block
                 })

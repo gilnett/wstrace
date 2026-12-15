@@ -506,6 +506,19 @@ if (Test-Path $wingetDir) {
             Report-Warn "winget CLI not found in PATH; skipping 'winget validate --manifest'."
         }
 
+        # Verify Winget release workflow parity
+        $wingetWorkflowPath = Join-Path $Root ".github\workflows\winget.yml"
+        if (Test-Path $wingetWorkflowPath) {
+            $wingetWorkflowRaw = Get-Content $wingetWorkflowPath -Raw
+            if ($wingetWorkflowRaw -match 'workflow_dispatch:' -and $wingetWorkflowRaw -match 'windows-x86_64\\\.zip\$' -and $wingetWorkflowRaw -match 'gh release view') {
+                Report-Success "Winget workflow (.github/workflows/winget.yml) pre-flight, dispatch, and asset regex verified."
+            } else {
+                Report-Failure "Winget workflow (.github/workflows/winget.yml) missing required pre-flight check, workflow_dispatch, or x86_64 zip regex."
+            }
+        } else {
+            Report-Failure "Missing .github/workflows/winget.yml for Winget distribution."
+        }
+
         # Optional live URL check (-CheckUrls)
         if ($CheckUrls -and $urlsToCheck.Count -gt 0) {
             foreach ($entry in $urlsToCheck) {
@@ -648,11 +661,20 @@ if ($null -eq $semverCmd) {
     Report-Warn "cargo-semver-checks is not installed. Tip: Run 'cargo binstall cargo-semver-checks -y' to enforce API breaking change detection."
 } else {
     try {
-        $semverOut = & cargo semver-checks check-release 2>&1
+        $latestTag = (git describe --tags --abbrev=0 2>$null)
+        if ($latestTag) {
+            $latestTag = $latestTag.Trim()
+            $semverOut = & cargo semver-checks check-release --baseline-rev $latestTag 2>&1
+        } else {
+            $semverOut = & cargo semver-checks check-release 2>&1
+        }
+        $semverText = ($semverOut | Out-String).Trim()
         if ($LASTEXITCODE -eq 0) {
             Report-Success "SemVer public API validation passed: 0 breaking API changes."
+        } elseif ($semverText -match '--offline was specified' -or $semverText -match 'failed to download') {
+            Report-Warn "cargo-semver-checks skipped: baseline unavailable offline ($semverText)."
         } else {
-            Report-Failure "cargo-semver-checks reported breaking API changes:`n$semverOut"
+            Report-Failure "cargo-semver-checks reported breaking API changes:`n$semverText"
         }
     } catch {
         Report-Failure "cargo-semver-checks execution failed: $_"

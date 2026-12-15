@@ -4,6 +4,11 @@ Cargo.lock.bak
 
 # Release distribution & packages
 /dist/
+/dist-*/
+/release-assets/
+/final-assets/
+SHA256SUMS.txt
+checksum.txt
 *.zip
 *.tar
 *.tar.gz
@@ -23,11 +28,20 @@ Cargo.lock.bak
 *.wst
 *.ndjson
 *.log
+*.sarif
+*.pftrace
 trace_session.json
 system_trace.json
 test_output.json
 report.json
 summary.json
+
+# Coverage & profiling artifacts
+*.profraw
+*.profdata
+*.lcov
+lcov.info
+/coverage/
 
 # Temporary and editor files
 *.tmp

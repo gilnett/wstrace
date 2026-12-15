@@ -223,3 +223,49 @@ fn test_trace_event_json_roundtrip_and_categories() {
     assert_eq!(decoded.category, EventCategory::Network);
     assert_eq!(decoded.target, "127.0.0.1:443");
 }
+
+#[test]
+fn test_trace_event_is_send_sync_static() {
+    fn assert_send_sync_static<T: Send + Sync + 'static>() {}
+    assert_send_sync_static::<TraceEvent>();
+    assert_send_sync_static::<EventCategory>();
+}
+
+#[test]
+fn test_trace_event_ndjson_field_stability() {
+    let ev = TraceEvent::new(
+        99,
+        2048,
+        77,
+        EventCategory::Registry,
+        "RegOpenKeyExW",
+        "HKLM\\SOFTWARE\\Microsoft",
+        "ERROR_SUCCESS (0x00000000)",
+        false,
+    )
+    .with_duration(42)
+    .with_details("key=test");
+
+    let value: serde_json::Value =
+        serde_json::to_value(&ev).expect("TraceEvent must serialize to JSON object");
+    let obj = value.as_object().expect("must be JSON object");
+    for field in [
+        "id",
+        "timestamp",
+        "pid",
+        "tid",
+        "category",
+        "operation",
+        "target",
+        "result",
+        "duration_us",
+        "is_failure",
+        "details",
+    ] {
+        assert!(
+            obj.contains_key(field),
+            "Serialized TraceEvent must retain field '{}'",
+            field
+        );
+    }
+}

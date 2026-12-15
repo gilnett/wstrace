@@ -385,4 +385,23 @@ mod tests {
             .starts_with("wstrace-kernel-session-"));
         assert!(consumer.session_name().ends_with('\0'));
     }
+
+    #[test]
+    #[ignore = "TDD: reproduces unaligned Vec<u8> allocation for EVENT_TRACE_PROPERTIES (fixed in PR 1)"]
+    fn test_allocate_session_properties_has_required_struct_alignment() {
+        let buffer = allocate_session_properties("align-check\0");
+        let elem_align = std::mem::align_of_val(&buffer[0]);
+        let required_align = std::mem::align_of::<EVENT_TRACE_PROPERTIES>();
+        assert!(
+            elem_align >= required_align,
+            "EVENT_TRACE_PROPERTIES buffer element alignment ({}) must be >= required struct alignment ({})",
+            elem_align,
+            required_align
+        );
+        assert_eq!(
+            (buffer.as_ptr() as usize) % required_align,
+            0,
+            "Buffer pointer must be aligned to EVENT_TRACE_PROPERTIES"
+        );
+    }
 }

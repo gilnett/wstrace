@@ -638,3 +638,74 @@ fn test_bounded_ring_buffer_when_paused_then_discards_incoming_events_without_dr
     assert_eq!(app.dropped_events, 0);
     assert_eq!(app.events[0].target, "file_1.txt");
 }
+
+#[test]
+fn test_case_insensitive_include_exclude_edge_cases() {
+    let mut app = App::new(
+        100,
+        "process.exe".to_string(),
+        false,
+        Some("SyStEm32".to_string()),
+        Some("NTDLL".to_string()),
+        50_000,
+    );
+
+    app.push_event(TraceEvent::new(
+        1,
+        100,
+        1,
+        EventCategory::FileSystem,
+        "NtCreateFile",
+        "C:\\Windows\\system32\\kernel32.dll",
+        "STATUS_SUCCESS",
+        false,
+    ));
+    app.push_event(TraceEvent::new(
+        2,
+        100,
+        1,
+        EventCategory::FileSystem,
+        "NtCreateFile",
+        "C:\\Windows\\SYSTEM32\\ntdll.dll",
+        "STATUS_SUCCESS",
+        false,
+    ));
+    app.push_event(TraceEvent::new(
+        3,
+        100,
+        1,
+        EventCategory::FileSystem,
+        "SYSTEM32_OP",
+        "C:\\Temp\\other.tmp",
+        "STATUS_SUCCESS",
+        false,
+    ));
+
+    let filtered = app.filtered_events();
+    assert_eq!(filtered.len(), 2);
+    assert_eq!(filtered[0].1.id, 1);
+    assert_eq!(filtered[1].1.id, 3);
+}
+
+#[test]
+fn test_empty_include_pattern_matches_all_events() {
+    let mut app = App::new(
+        100,
+        "process.exe".to_string(),
+        false,
+        Some(String::new()),
+        None,
+        50_000,
+    );
+    app.push_event(TraceEvent::new(
+        1,
+        100,
+        1,
+        EventCategory::FileSystem,
+        "NtReadFile",
+        "C:\\a.txt",
+        "STATUS_SUCCESS",
+        false,
+    ));
+    assert_eq!(app.filtered_events().len(), 1);
+}

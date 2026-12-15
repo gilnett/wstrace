@@ -3,6 +3,7 @@
 
 use divan::{black_box, Bencher};
 use wstrace::event::{EventCategory, TraceEvent};
+use wstrace::interner::{InternedEvent, StringPool};
 use wstrace::tui::app::App;
 
 fn main() {
@@ -120,5 +121,29 @@ fn bench_json_serialization(bencher: Bencher, count: usize) {
     bencher.bench_local(|| {
         let json = serde_json::to_string(&events).expect("JSON serialization failed");
         black_box(json.len())
+    });
+}
+
+/// Benchmark string interning deduplication throughput on recurring system paths.
+#[divan::bench(args = SIZES)]
+fn bench_string_pool_interning(bencher: Bencher, count: usize) {
+    let sample = TraceEvent::new(
+        1,
+        1234,
+        1,
+        EventCategory::FileSystem,
+        "NtCreateFile",
+        "\\Device\\HarddiskVolume3\\Windows\\System32\\kernel32.dll",
+        "STATUS_SUCCESS",
+        false,
+    );
+
+    bencher.bench_local(|| {
+        let mut pool = StringPool::with_capacity(64);
+        let mut interned = Vec::with_capacity(count);
+        for _ in 0..count {
+            interned.push(InternedEvent::from_trace_event(&sample, &mut pool));
+        }
+        black_box((interned.len(), pool.len()))
     });
 }

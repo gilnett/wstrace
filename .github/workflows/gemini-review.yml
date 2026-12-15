@@ -243,7 +243,7 @@ jobs:
                       contents: [{ parts: [{ text: prompt }] }],
                       generationConfig: {
                         temperature: 0.1,
-                        maxOutputTokens: 8192
+                        maxOutputTokens: 16384
                       }
                     })
                   });
@@ -251,29 +251,32 @@ jobs:
                   if (response.ok) {
                     const data = await response.json();
                     const candidate = data.candidates?.[0];
+                    const finishReason = candidate?.finishReason || "UNKNOWN";
                     const parts = candidate?.content?.parts || [];
 
-                    // Filter out internal reasoning / thinking parts emitted by Gemini models
+                    // Strictly exclude internal reasoning / thinking parts; never fall back to raw thoughts
                     const contentParts = parts.filter(p => !p.thought && !p.thought_process);
 
-                    if (contentParts.length > 0) {
-                      reviewText = contentParts.map(p => p.text).filter(Boolean).join('\n').trim();
-                    } else if (parts.length > 0) {
-                      // Fallback if all parts had thought flag: take the last part
-                      reviewText = parts[parts.length - 1]?.text?.trim();
-                    }
+                    let candidateText = contentParts
+                      .map(p => p.text)
+                      .filter(Boolean)
+                      .join('\n')
+                      .trim();
 
                     // Strip any stray thinking/thought XML blocks if emitted as raw text
-                    if (reviewText) {
-                      reviewText = reviewText.replace(/<thought>[\s\S]*?<\/thought>/gi, '').trim();
+                    if (candidateText) {
+                      candidateText = candidateText.replace(/<thought>[\s\S]*?<\/thought>/gi, '').trim();
                     }
 
-                    if (reviewText) {
+                    const isTruncatedIncomplete =
+                      finishReason === 'MAX_TOKENS' && !candidateText.includes('### 3. Verdict');
+
+                    if (candidateText && !isTruncatedIncomplete) {
+                      reviewText = candidateText;
                       usedModel = model;
                       break;
                     } else {
-                      const finishReason = candidate?.finishReason || "UNKNOWN";
-                      console.log(`${model} returned HTTP 200 but no valid content parts. Finish reason: ${finishReason}`);
+                      console.log(`${model} returned HTTP 200 without a complete review (finishReason: ${finishReason}, contentParts: ${contentParts.length}/${parts.length}). Trying next model...`);
                       break;
                     }
                   } else if (response.status === 503 || response.status === 429) {

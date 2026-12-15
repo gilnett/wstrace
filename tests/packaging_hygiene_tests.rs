@@ -14,15 +14,22 @@ fn read_repo_file(rel: &str) -> String {
 
 fn extract_cargo_version() -> String {
     let cargo_toml = read_repo_file("Cargo.toml");
+    let mut in_package = false;
     for line in cargo_toml.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("version = \"") {
-            if let Some(ver) = rest.strip_suffix('"') {
-                return ver.to_string();
+        if trimmed == "[package]" {
+            in_package = true;
+        } else if trimmed.starts_with('[') {
+            in_package = false;
+        } else if in_package {
+            if let Some(rest) = trimmed.strip_prefix("version = \"") {
+                if let Some(ver) = rest.strip_suffix('"') {
+                    return ver.to_string();
+                }
             }
         }
     }
-    panic!("Could not find package version in Cargo.toml");
+    panic!("Could not find package version under [package] in Cargo.toml");
 }
 
 #[test]
@@ -129,7 +136,7 @@ fn test_installer_script_verifies_sha256sums_and_supports_arm64() {
 fn test_build_release_script_forwards_target_argument() {
     let build_ps1 = read_repo_file("scripts/build-release.ps1");
     assert!(
-        build_ps1.contains("--target $Target") || build_ps1.contains("--target\" , $Target"),
+        build_ps1.contains("--target $Target") || build_ps1.contains("\"--target\", $Target"),
         "scripts/build-release.ps1 must pass --target $Target to cargo build --release"
     );
     assert!(

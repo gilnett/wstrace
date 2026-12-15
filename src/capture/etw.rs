@@ -390,6 +390,9 @@ mod tests {
     #[ignore = "TDD: reproduces unaligned Vec<u8> allocation for EVENT_TRACE_PROPERTIES (fixed in PR 1)"]
     fn test_allocate_session_properties_has_required_struct_alignment() {
         let buffer = allocate_session_properties("align-check\0");
+        // Verify the backing element type guarantees >= EVENT_TRACE_PROPERTIES alignment.
+        // Checking only the runtime pointer address passes by coincidence on Windows 64-bit
+        // HeapAlloc (16-byte aligned) even when Vec<u8> only guarantees 1-byte alignment (UB).
         let elem_align = std::mem::align_of_val(&buffer[0]);
         let required_align = std::mem::align_of::<EVENT_TRACE_PROPERTIES>();
         assert!(
@@ -401,7 +404,9 @@ mod tests {
         assert_eq!(
             (buffer.as_ptr() as usize) % required_align,
             0,
-            "Buffer pointer must be aligned to EVENT_TRACE_PROPERTIES"
+            "Buffer pointer ({:p}) must be aligned to EVENT_TRACE_PROPERTIES ({}-byte alignment)",
+            buffer.as_ptr(),
+            required_align
         );
     }
 }

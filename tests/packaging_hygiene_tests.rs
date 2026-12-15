@@ -74,9 +74,32 @@ fn test_winget_policy_files_and_schema_version() {
         locale.contains("PrivacyUrl: https://github.com/gilnett/wstrace/blob/main/PRIVACY.md"),
         "Winget locale manifest must declare HTTPS PrivacyUrl"
     );
+    let manifest_version = locale
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("ManifestVersion:"))
+        .map(str::trim)
+        .expect("ManifestVersion key missing from Winget locale manifest");
+    let parts: Vec<u32> = manifest_version
+        .split('.')
+        .map(|p| {
+            p.parse::<u32>().unwrap_or_else(|_| {
+                panic!(
+                    "Invalid numeric ManifestVersion component in '{}'",
+                    manifest_version
+                )
+            })
+        })
+        .collect();
+    assert_eq!(
+        parts.len(),
+        3,
+        "ManifestVersion must have major.minor.patch format, got '{}'",
+        manifest_version
+    );
     assert!(
-        locale.contains("ManifestVersion: 1.28.0"),
-        "Winget manifests must use schema >= 1.28.0"
+        (parts[0], parts[1], parts[2]) >= (1, 28, 0),
+        "Winget manifests must use schema >= 1.28.0, found {}",
+        manifest_version
     );
 }
 

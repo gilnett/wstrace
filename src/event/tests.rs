@@ -225,6 +225,19 @@ fn test_trace_event_json_roundtrip_and_categories() {
 }
 
 #[test]
+fn test_sanitize_terminal_text_cow_borrows_clean_text() {
+    let clean = "C:\\Windows\\System32\\ntdll.dll";
+    let res = sanitize_terminal_text_cow(clean);
+    assert!(matches!(res, std::borrow::Cow::Borrowed(_)));
+    assert_eq!(res.as_ref(), clean);
+
+    let dirty = "bad\x1b[31mseq";
+    let res_dirty = sanitize_terminal_text_cow(dirty);
+    assert!(matches!(res_dirty, std::borrow::Cow::Owned(_)));
+    assert_eq!(res_dirty.as_ref(), "bad?[31mseq");
+}
+
+#[test]
 fn test_trace_event_is_send_sync_static() {
     fn assert_send_sync_static<T: Send + Sync + 'static>() {}
     assert_send_sync_static::<TraceEvent>();

@@ -8,7 +8,7 @@ use ratatui::{
     Frame,
 };
 
-use crate::event::{sanitize_terminal_text, EventCategory};
+use crate::event::{sanitize_terminal_text, sanitize_terminal_text_cow, EventCategory};
 use crate::tui::app::App;
 
 pub fn render(frame: &mut Frame, app: &mut App) {
@@ -29,7 +29,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 }
 
 fn render_header(frame: &mut Frame, area: Rect, app: &App) {
-    let filtered_count = app.filtered_events().len();
+    let filtered_count = app.filtered_count();
     let total_count = app.events.len();
 
     let status_badge = if app.is_terminated {
@@ -134,10 +134,21 @@ fn render_header(frame: &mut Frame, area: Rect, app: &App) {
 
 fn render_events_table(frame: &mut Frame, area: Rect, app: &mut App) {
     let filtered = app.filtered_events();
-    let rows: Vec<Row> = filtered
+    let total_filtered = filtered.len();
+    let visible_height = area.height.saturating_sub(3).max(1) as usize;
+    let clamped_selected = if total_filtered == 0 {
+        0
+    } else {
+        app.selected_index.min(total_filtered - 1)
+    };
+    let window_start = clamped_selected.saturating_sub(visible_height.saturating_sub(1));
+    let window_end = (window_start + visible_height).min(total_filtered);
+
+    let rows: Vec<Row> = filtered[window_start..window_end]
         .iter()
         .enumerate()
-        .map(|(i, (_, ev))| {
+        .map(|(offset, (_, ev))| {
+            let i = window_start + offset;
             let cat_color = match ev.category {
                 EventCategory::FileSystem => Color::Cyan,
                 EventCategory::Registry => Color::Magenta,
@@ -153,7 +164,7 @@ fn render_events_table(frame: &mut Frame, area: Rect, app: &mut App) {
                 Color::Green
             };
 
-            let is_selected = i == app.selected_index;
+            let is_selected = i == clamped_selected;
             let style = if is_selected {
                 Style::default()
                     .bg(Color::DarkGray)
@@ -178,7 +189,7 @@ fn render_events_table(frame: &mut Frame, area: Rect, app: &mut App) {
                 _ => Cell::from(ev.operation.as_str()),
             };
 
-            let safe_details = sanitize_terminal_text(&ev.details);
+            let safe_details = sanitize_terminal_text_cow(&ev.details);
             let details_cell = if safe_details.starts_with("[Launcher]") {
                 Cell::from(Span::styled(
                     safe_details,
@@ -194,15 +205,15 @@ fn render_events_table(frame: &mut Frame, area: Rect, app: &mut App) {
             };
 
             Row::new(vec![
-                Cell::from(sanitize_terminal_text(&ev.timestamp)),
+                Cell::from(sanitize_terminal_text_cow(&ev.timestamp)),
                 Cell::from(Span::styled(
                     ev.category.as_str(),
                     Style::default().fg(cat_color),
                 )),
                 op_cell,
-                Cell::from(sanitize_terminal_text(&ev.target)),
+                Cell::from(sanitize_terminal_text_cow(&ev.target)),
                 Cell::from(Span::styled(
-                    sanitize_terminal_text(&ev.result),
+                    sanitize_terminal_text_cow(&ev.result),
                     Style::default().fg(res_color),
                 )),
                 details_cell,
@@ -244,8 +255,8 @@ fn render_events_table(frame: &mut Frame, area: Rect, app: &mut App) {
         );
 
     let mut state = TableState::default();
-    if !filtered.is_empty() {
-        state.select(Some(app.selected_index));
+    if total_filtered > 0 {
+        state.select(Some(clamped_selected - window_start));
     }
 
     frame.render_stateful_widget(table, area, &mut state);

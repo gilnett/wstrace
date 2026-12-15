@@ -24,6 +24,24 @@ pub struct App {
     pub is_terminated: bool,
 }
 
+/// Zero-allocation case-insensitive substring match for ASCII inputs,
+/// falling back to Unicode lowercase comparison only when non-ASCII bytes are present.
+#[inline]
+fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() && needle.is_ascii() {
+        let h = haystack.as_bytes();
+        let n = needle.as_bytes();
+        if n.len() > h.len() {
+            return false;
+        }
+        return h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n));
+    }
+    haystack.to_lowercase().contains(&needle.to_lowercase())
+}
+
 impl App {
     pub fn new(
         target_pid: u32,
@@ -69,18 +87,12 @@ impl App {
             }
         }
         if let Some(inc) = &self.include_pattern {
-            let inc_lower = inc.to_lowercase();
-            if !ev.target.to_lowercase().contains(&inc_lower)
-                && !ev.operation.to_lowercase().contains(&inc_lower)
-            {
+            if !contains_ignore_case(&ev.target, inc) && !contains_ignore_case(&ev.operation, inc) {
                 return false;
             }
         }
         if let Some(exc) = &self.exclude_pattern {
-            let exc_lower = exc.to_lowercase();
-            if ev.target.to_lowercase().contains(&exc_lower)
-                || ev.operation.to_lowercase().contains(&exc_lower)
-            {
+            if contains_ignore_case(&ev.target, exc) || contains_ignore_case(&ev.operation, exc) {
                 return false;
             }
         }
@@ -124,49 +136,34 @@ impl App {
         }
     }
 
+    /// Zero-allocation iterator over filtered events with their buffer indices.
+    pub fn filtered_events_iter(&self) -> impl Iterator<Item = (usize, &TraceEvent)> + '_ {
+        self.events.iter().enumerate().filter(|(_, ev)| {
+            if !self.matches_filters(ev) {
+                return false;
+            }
+            if !self.search_query.is_empty()
+                && !contains_ignore_case(&ev.operation, &self.search_query)
+                && !contains_ignore_case(&ev.target, &self.search_query)
+                && !contains_ignore_case(&ev.result, &self.search_query)
+            {
+                return false;
+            }
+            true
+        })
+    }
+
+    /// Counts matching events without allocating an intermediate `Vec`.
+    pub fn filtered_count(&self) -> usize {
+        self.filtered_events_iter().count()
+    }
+
     pub fn filtered_events(&self) -> Vec<(usize, &TraceEvent)> {
-        self.events
-            .iter()
-            .enumerate()
-            .filter(|(_, ev)| {
-                if self.filter_failures_only && !ev.is_failure {
-                    return false;
-                }
-                if let Some(cat) = self.filter_category {
-                    if ev.category != cat {
-                        return false;
-                    }
-                }
-                if let Some(inc) = &self.include_pattern {
-                    if !ev.target.to_lowercase().contains(&inc.to_lowercase())
-                        && !ev.operation.to_lowercase().contains(&inc.to_lowercase())
-                    {
-                        return false;
-                    }
-                }
-                if let Some(exc) = &self.exclude_pattern {
-                    if ev.target.to_lowercase().contains(&exc.to_lowercase())
-                        || ev.operation.to_lowercase().contains(&exc.to_lowercase())
-                    {
-                        return false;
-                    }
-                }
-                if !self.search_query.is_empty() {
-                    let q = self.search_query.to_lowercase();
-                    if !ev.operation.to_lowercase().contains(&q)
-                        && !ev.target.to_lowercase().contains(&q)
-                        && !ev.result.to_lowercase().contains(&q)
-                    {
-                        return false;
-                    }
-                }
-                true
-            })
-            .collect()
+        self.filtered_events_iter().collect()
     }
 
     pub fn select_next(&mut self) {
-        let count = self.filtered_events().len();
+        let count = self.filtered_count();
         if count > 0 && self.selected_index < count - 1 {
             self.selected_index += 1;
         }

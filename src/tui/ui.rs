@@ -133,8 +133,7 @@ fn render_header(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 fn render_events_table(frame: &mut Frame, area: Rect, app: &mut App) {
-    let filtered = app.filtered_events();
-    let total_filtered = filtered.len();
+    let total_filtered = app.filtered_count();
     let visible_height = area.height.saturating_sub(3).max(1) as usize;
     let clamped_selected = if total_filtered == 0 {
         0
@@ -142,10 +141,11 @@ fn render_events_table(frame: &mut Frame, area: Rect, app: &mut App) {
         app.selected_index.min(total_filtered - 1)
     };
     let window_start = clamped_selected.saturating_sub(visible_height.saturating_sub(1));
-    let window_end = (window_start + visible_height).min(total_filtered);
 
-    let rows: Vec<Row> = filtered[window_start..window_end]
-        .iter()
+    let rows: Vec<Row> = app
+        .filtered_events_iter()
+        .skip(window_start)
+        .take(visible_height)
         .enumerate()
         .map(|(offset, (_, ev))| {
             let i = window_start + offset;

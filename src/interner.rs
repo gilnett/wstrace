@@ -48,6 +48,7 @@ impl StringPool {
 
     /// Interns `value` and returns its compact `SymbolId`.
     /// Performs zero heap allocations when `value` is already present.
+    #[inline]
     pub fn intern(&mut self, value: &str) -> SymbolId {
         if let Some(&id) = self.lookup.get(value) {
             return id;
@@ -64,6 +65,7 @@ impl StringPool {
     }
 
     /// Resolves a `SymbolId` to its borrowed `&str` slice in O(1) time.
+    #[inline]
     pub fn resolve(&self, id: SymbolId) -> Option<&str> {
         self.strings.get(id.0 as usize).map(AsRef::as_ref)
     }
@@ -84,6 +86,10 @@ impl StringPool {
     }
 
     /// Clears all interned strings while retaining allocated backing capacity.
+    ///
+    /// # Invariant & Safety Warning
+    /// Clearing the pool invalidates all previously issued [`SymbolId`] handles.
+    /// Resolving a pre-clear handle against a reset pool may return unexpected strings or `None`.
     pub fn clear(&mut self) {
         self.strings.clear();
         self.lookup.clear();
@@ -95,7 +101,7 @@ impl StringPool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InternedEvent {
     pub id: u64,
-    pub timestamp: String,
+    pub timestamp: SymbolId,
     pub pid: u32,
     pub tid: u32,
     pub category: EventCategory,
@@ -128,7 +134,7 @@ impl InternedEvent {
     pub fn from_trace_event(event: &TraceEvent, pool: &mut StringPool) -> Self {
         Self {
             id: event.id,
-            timestamp: event.timestamp.clone(),
+            timestamp: pool.intern(&event.timestamp),
             pid: event.pid,
             tid: event.tid,
             category: event.category,
@@ -145,7 +151,7 @@ impl InternedEvent {
     pub fn as_view<'a>(&'a self, pool: &'a StringPool) -> Option<InternedEventView<'a>> {
         Some(InternedEventView {
             id: self.id,
-            timestamp: &self.timestamp,
+            timestamp: pool.resolve(self.timestamp)?,
             pid: self.pid,
             tid: self.tid,
             category: self.category,

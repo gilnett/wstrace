@@ -1,5 +1,7 @@
 // wstrace - Event Data Structures
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
@@ -18,24 +20,36 @@ pub fn current_timestamp() -> String {
     }
 }
 
-/// Sanitizes untrusted strings before rendering to a terminal (stdout or TUI),
-/// stripping C0/C1 control characters (including ANSI/VT ESC, CSI, OSC) and
-/// Unicode BiDi override characters to prevent terminal escape injection.
-pub fn sanitize_terminal_text(input: &str) -> String {
+/// Returns true if `ch` is a control character or Unicode BiDi override.
+#[inline]
+fn is_unsafe_terminal_char(ch: char) -> bool {
+    let code = ch as u32;
+    ch.is_control() || matches!(code, 0x200E..=0x200F | 0x202A..=0x202E | 0x2066..=0x2069)
+}
+
+/// Zero-allocation variant of `sanitize_terminal_text`: borrows `input` directly when
+/// no control or BiDi override characters are present, and allocates only when sanitization
+/// is actually required.
+pub fn sanitize_terminal_text_cow(input: &str) -> Cow<'_, str> {
+    if !input.chars().any(is_unsafe_terminal_char) {
+        return Cow::Borrowed(input);
+    }
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
-        let code = ch as u32;
-        let is_bidi = matches!(
-            code,
-            0x200E..=0x200F | 0x202A..=0x202E | 0x2066..=0x2069
-        );
-        if ch.is_control() || is_bidi {
+        if is_unsafe_terminal_char(ch) {
             out.push('?');
         } else {
             out.push(ch);
         }
     }
-    out
+    Cow::Owned(out)
+}
+
+/// Sanitizes untrusted strings before rendering to a terminal (stdout or TUI),
+/// stripping C0/C1 control characters (including ANSI/VT ESC, CSI, OSC) and
+/// Unicode BiDi override characters to prevent terminal escape injection.
+pub fn sanitize_terminal_text(input: &str) -> String {
+    sanitize_terminal_text_cow(input).into_owned()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

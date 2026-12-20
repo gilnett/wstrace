@@ -1,15 +1,15 @@
 {
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "High-performance zero-driver Windows system and API monitor in Rust",
   "homepage": "https://github.com/gilnett/wstrace",
   "license": "GPL-3.0-or-later",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/gilnett/wstrace/releases/download/v0.3.0/wstrace-v0.3.0-windows-x86_64.zip",
+      "url": "https://github.com/gilnett/wstrace/releases/download/v0.3.1/wstrace-v0.3.1-windows-x86_64.zip",
       "hash": "933494cbb9b42792e74fbe03630573c40d5751deca5190cc8ff0cf9f7a62eda3"
     },
     "arm64": {
-      "url": "https://github.com/gilnett/wstrace/releases/download/v0.3.0/wstrace-v0.3.0-windows-aarch64.zip",
+      "url": "https://github.com/gilnett/wstrace/releases/download/v0.3.1/wstrace-v0.3.1-windows-aarch64.zip",
       "hash": "0d82dbcae05a0ad5348896b7ea37fed992ce4e491286f160d36440923647b9ff"
     }
   },

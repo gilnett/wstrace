@@ -6,11 +6,11 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/gilnett/wstrace/releases/download/v0.3.1/wstrace-v0.3.1-windows-x86_64.zip",
-      "hash": "933494cbb9b42792e74fbe03630573c40d5751deca5190cc8ff0cf9f7a62eda3"
+      "hash": "1e888d5b6f6a1554aef5826f06201e3d7050ee4d8b067b7f465099ed8e3ff168"
     },
     "arm64": {
       "url": "https://github.com/gilnett/wstrace/releases/download/v0.3.1/wstrace-v0.3.1-windows-aarch64.zip",
-      "hash": "0d82dbcae05a0ad5348896b7ea37fed992ce4e491286f160d36440923647b9ff"
+      "hash": "01f427d55eb97b9ab3a9df7586e8b1aefb5c83fab15f7f6c4a2fbfdf36781884"
     }
   },
   "bin": "wstrace.exe",

@@ -273,3 +273,29 @@ fn test_e2e_stream_category_filter_enforced() {
     }
     let _ = std::fs::remove_file(&json_path);
 }
+
+#[test]
+#[ignore = "TDD: enabled when --error-code is implemented"]
+fn test_cli_exposes_error_code_filter_flag() {
+    use clap::Parser;
+    use wstrace::cli::Cli;
+
+    let parsed = Cli::try_parse_from(["wstrace", "--error-code", "5", "all"]);
+    assert!(
+        parsed.is_ok(),
+        "--error-code flag must be supported by CLI parser"
+    );
+}
+
+#[test]
+#[ignore = "TDD: enabled when --summary-stats is implemented"]
+fn test_cli_exposes_summary_stats_flag() {
+    use clap::Parser;
+    use wstrace::cli::Cli;
+
+    let parsed = Cli::try_parse_from(["wstrace", "--summary-stats", "all"]);
+    assert!(
+        parsed.is_ok(),
+        "--summary-stats flag must be supported by CLI parser"
+    );
+}
